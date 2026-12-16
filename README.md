@@ -1,12 +1,12 @@
-# pdf_utils
+# pdf_utils_extended
 
 A comprehensive, standalone Flutter plugin for professional PDF manipulation and generation. It has 28+ tools! Just using a single small library! 
 
-[![pub package](https://img.shields.io/pub/v/pdf_utils.svg)](https://pub.dev/packages/pdf_utils)
+[![pub package](https://img.shields.io/pub/v/pdf_utils_extended.svg)](https://pub.dev/packages/pdf_utils_extended)
 [![Dart](https://img.shields.io/badge/language-Dart-blue.svg)](https://dart.dev)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-[**Pub.dev**](https://pub.dev/packages/pdf_utils) | [**Repository**](https://github.com/rashbip/pdf_utils) | [**Issues**](https://github.com/rashbip/pdf_utils/issues) | [**Documentation**](doc/invoice_generation.md)
+[**Pub.dev**](https://pub.dev/packages/pdf_utils_extended) | [**Upstream Repository**](https://github.com/rashbip/pdf_utils) | [**Documentation**](doc/invoice_generation.md)
 
 ---
 
@@ -84,11 +84,11 @@ A comprehensive, standalone Flutter plugin for professional PDF manipulation and
 
 ## Installation
 
-Add `pdf_utils` to your `pubspec.yaml`:
+Add `pdf_utils_extended` to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  pdf_utils: ^3.3.0
+  pdf_utils_extended: ^3.3.0
 ```
 
 ## Quick Start

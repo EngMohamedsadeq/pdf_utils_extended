@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 
 class PDFDoc {
-  static const MethodChannel _channel = MethodChannel('pdf_utils');
+  static const MethodChannel _channel = MethodChannel('pdf_utils_extended');
 
   final String path;
   final String password;

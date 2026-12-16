@@ -1,10 +1,10 @@
 # Text Extraction
 
-`pdf_utils` provides powerful text extraction from PDF documents using the robust PDFBox engine.
+`pdf_utils_extended` provides powerful text extraction from PDF documents using the robust PDFBox engine.
 
 ![Text Extraction](screenshots/extract_text.png)
 *Figure: Extracting text from specific pages or full documents.*
-The `pdf_utils` plugin provides a powerful `PDFDoc` class for extracting text and metadata from PDF documents.
+The `pdf_utils_extended` plugin provides a powerful `PDFDoc` class for extracting text and metadata from PDF documents.
 
 ## PDFDoc
 
@@ -15,7 +15,7 @@ The `PDFDoc` class allows you to easily extract the full text of a document, tex
 Extracting the full text of a PDF is simple and efficient.
 
 ```dart
-import 'package:pdf_utils/pdf_utils.dart';
+import 'package:pdf_utils_extended/pdf_utils_extended.dart';
 
 void extractFullText() async {
   final doc = await PDFDoc.fromPath('/path/to/my_doc.pdf');

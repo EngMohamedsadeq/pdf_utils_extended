@@ -1,6 +1,6 @@
 # Page Numbering & Custom Headers
 
-`pdf_utils` provides a flexible way to add page numbers, headers, and footers to your PDF documents.
+`pdf_utils_extended` provides a flexible way to add page numbers, headers, and footers to your PDF documents.
 
 ![Page Numbering Example](screenshots/add_footer_header.png)
 *Figure: Adding dynamic page numbers with the {n} and {total} tags.*

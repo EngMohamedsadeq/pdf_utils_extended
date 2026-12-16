@@ -1,6 +1,6 @@
 # Advanced PDF Viewer (BipPdfViewer)
 
-`pdf_utils` provides a high-level, feature-rich PDF Viewer with a premium native feel and advanced navigation controls.
+`pdf_utils_extended` provides a high-level, feature-rich PDF Viewer with a premium native feel and advanced navigation controls.
 
 ![BipPdfViewer Showcase](screenshots/pdf_viewer.png)
 *Figure: BipPdfViewer with Thumbnail navigation and Page Indicator.*
@@ -15,7 +15,7 @@
 ## Basic Usage
 
 ```dart
-import 'package:pdf_utils/pdf_utils.dart';
+import 'package:pdf_utils_extended/pdf_utils_extended.dart';
 
 void openMyPdf(BuildContext context, String path) {
   Navigator.push(

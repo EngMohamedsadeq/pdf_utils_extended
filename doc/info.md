@@ -1,16 +1,16 @@
 # PDF Info & Analysis
 
-The `pdf_utils` plugin provides tools to analyze PDF structure and page dimensions.
+The `pdf_utils_extended` plugin provides tools to analyze PDF structure and page dimensions.
 
 ## Page Sizes & Dimensions
 
-`pdf_utils` provides a way to get the dimensions of all pages in a PDF file.
+`pdf_utils_extended` provides a way to get the dimensions of all pages in a PDF file.
 
 ![Page Sizes](screenshots/get_page_size.jpg)
 *Figure: Retrieving the width and height of every page in a PDF.*
 
 ```dart
-import 'package:pdf_utils/pdf_utils.dart';
+import 'package:pdf_utils_extended/pdf_utils_extended.dart';
 
 void getSizes() async {
   final sizes = await PdfUtils.getPagesSize('/path/to/my_doc.pdf');

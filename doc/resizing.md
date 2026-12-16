@@ -1,21 +1,21 @@
 # PDF Resizing
 
-`pdf_utils` providing native high-performance PDF page resizing.
+`pdf_utils_extended` providing native high-performance PDF page resizing.
 
 ![Resize PDF](screenshots/resize_pages.png)
 *Figure: Resizing specific pages or entire documents to target dimensions.*
 
-The resizing feature in `pdf_utils` allows you to scale PDF pages to match specific target dimensions while preserving the content's integrity.
+The resizing feature in `pdf_utils_extended` allows you to scale PDF pages to match specific target dimensions while preserving the content's integrity.
 
 ## Smart Resizing
-When you resize a page, `pdf_utils` ensures that:
+When you resize a page, `pdf_utils_extended` ensures that:
 1. **Aspect Ratio is Maintained**: The original content is scaled uniformly to fit within the new dimensions without distortion.
 2. **Centering**: The scaled content is automatically centered within the new canvas.
 3. **White Background**: Any remaining space on the target page (if ratios don't match) is filled with a clean white background.
 
 ## Basic Usage
 ```dart
-import 'package:pdf_utils/pdf_utils.dart';
+import 'package:pdf_utils_extended/pdf_utils_extended.dart';
 
 void resizeToA4() async {
   final resized = await PdfUtils.resizePdf(

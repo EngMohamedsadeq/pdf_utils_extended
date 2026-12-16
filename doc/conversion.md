@@ -1,6 +1,6 @@
 # PDF Conversion
 
-Converting images to PDFs and extracting pages as images are two of the most common high-performance operations in `pdf_utils`.
+Converting images to PDFs and extracting pages as images are two of the most common high-performance operations in `pdf_utils_extended`.
 
 ## Image to PDF
 Combine multiple images into one or more PDF documents.
@@ -9,7 +9,7 @@ Combine multiple images into one or more PDF documents.
 Native conversion using the iText7 engine is extremely fast.
 
 ```dart
-import 'package:pdf_utils/pdf_utils.dart';
+import 'package:pdf_utils_extended/pdf_utils_extended.dart';
 
 void convertImages() async {
   final images = ['/path/to/image1.jpg', '/path/to/image2.png'];
@@ -33,7 +33,7 @@ Extract pages from a PDF document as high-quality JPEG images.
 Extract pages individually into an output directory.
 
 ```dart
-import 'package:pdf_utils/pdf_utils.dart';
+import 'package:pdf_utils_extended/pdf_utils_extended.dart';
 
 void extractImages() async {
   final imagePaths = await PdfUtils.pdfToImages(

@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:pdfx/pdfx.dart';
-import 'pdf_utils.dart'; // For printPdf and enums
+import 'pdf_utils_extended.dart'; // For printPdf and enums
 
 /// A basic customizable PDF reader wrapper around pdfx.
 class PdfReader extends StatefulWidget {

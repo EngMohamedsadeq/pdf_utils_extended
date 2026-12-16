@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:pdf_utils/pdf_utils.dart';
+import 'package:pdf_utils_extended/pdf_utils_extended.dart';
 import 'package:file_picker/file_picker.dart';
 
 class ViewerFeature extends StatefulWidget {

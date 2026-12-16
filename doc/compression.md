@@ -1,6 +1,6 @@
 # PDF Compression
 
-`pdf_utils` provides a way to compress PDF files by reducing image quality and scaling down images.
+`pdf_utils_extended` provides a way to compress PDF files by reducing image quality and scaling down images.
 
 ![PDF Compression](screenshots/compress.png)
 *Figure: Compressing PDFs to reduce file size.*
@@ -9,7 +9,7 @@
 You can shrink PDF files by optimizing internal images and removing unneeded embedded fonts.
 
 ```dart
-import 'package:pdf_utils/pdf_utils.dart';
+import 'package:pdf_utils_extended/pdf_utils_extended.dart';
 
 void compress() async {
   final compressedFile = await PdfUtils.compressPdf(

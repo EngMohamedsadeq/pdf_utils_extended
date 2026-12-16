@@ -1,18 +1,45 @@
 # Ignore temporary files used during development
 /temp/
+*.log
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db
 
 # Ignore IDE specific metadata
 .idea/
+.vscode/
 *.iml
+*.ipr
+*.iws
 .metadata
+example/.metadata
 
-# Ignore local build artifacts
+# Ignore local Dart/Flutter build artifacts
 .dart_tool/
-/build/
+**/.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+**/build/
 /coverage/
+
+# Ignore Android / Gradle artifacts
+**/.gradle/
+android/build/
+android/local.properties
+android/.cxx/
+android/captures/
+**/local.properties
+
+# Ignore iOS / macOS / desktop ephemeral artifacts
+ios/.symlinks/
+ios/Pods/
+**/ephemeral/
+**/.last_build_id
 
 # Don't publish screenshots if not desired (optional)
 # doc/screenshots/
 
 # Ignore pubspec.lock as per package best practices
 pubspec.lock
+example/pubspec.lock

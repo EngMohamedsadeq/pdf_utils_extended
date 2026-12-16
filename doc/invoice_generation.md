@@ -1,6 +1,6 @@
 # Invoice Generation
 
-The `pdf_utils` plugin provides a powerful and easy-to-use engine for generating professional PDF invoices.
+The `pdf_utils_extended` plugin provides a powerful and easy-to-use engine for generating professional PDF invoices.
 
 ## Overview
 
@@ -20,7 +20,7 @@ The root model that aggregates all data:
 ## Basic Usage
 
 ```dart
-import 'package:pdf_utils/pdf_utils.dart';
+import 'package:pdf_utils_extended/pdf_utils_extended.dart';
 
 void generateMyInvoice() async {
   final invoice = Invoice(

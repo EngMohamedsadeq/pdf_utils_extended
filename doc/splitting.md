@@ -1,5 +1,5 @@
 # Merging & Splitting
-`pdf_utils` provides native high-performance merging and splitting methods.
+`pdf_utils_extended` provides native high-performance merging and splitting methods.
 
 ## Merging PDFs
 ![Merge PDFs](screenshots/merge.png)
@@ -8,13 +8,13 @@
 ## Splitting PDFs
 ![Split PDFs](screenshots/split.png)
 *Figure: Splitting a PDF by fixed page count or specific page numbers.*
-Splitting PDF files into multiple smaller documents is simple with `pdf_utils`.
+Splitting PDF files into multiple smaller documents is simple with `pdf_utils_extended`.
 
 ## Split by Page Count
 Break a document into files of a specific page size.
 
 ```dart
-import 'package:pdf_utils/pdf_utils.dart';
+import 'package:pdf_utils_extended/pdf_utils_extended.dart';
 
 void splitByCount() async {
   // Split every 2 pages into new documents

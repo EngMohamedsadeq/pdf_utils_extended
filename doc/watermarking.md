@@ -1,6 +1,6 @@
 # Advanced Watermarking
 
-`pdf_utils` allows you to brand your documents with highly customizable text and image watermarks.
+`pdf_utils_extended` allows you to brand your documents with highly customizable text and image watermarks.
 
 ![Watermarking Example](screenshots/watermarking.png)
 *Figure: Custom watermarks with text, opacity, and logo placement.*

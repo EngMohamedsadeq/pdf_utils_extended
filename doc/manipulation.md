@@ -1,6 +1,6 @@
 # Page Manipulation
 
-Page manipulation in `pdf_utils` allows you to reorganize a PDF document efficiently.
+Page manipulation in `pdf_utils_extended` allows you to reorganize a PDF document efficiently.
 
 ## Reorder, Delete, and Rotate
 ![Page Reordering](screenshots/reorder.png)
@@ -9,7 +9,7 @@ Page manipulation in `pdf_utils` allows you to reorganize a PDF document efficie
 You can perform complex reorganizations in a single call.
 
 ```dart
-import 'package:pdf_utils/pdf_utils.dart';
+import 'package:pdf_utils_extended/pdf_utils_extended.dart';
 
 void manipulate() async {
   final modified = await PdfUtils.manipulatePages(
@@ -36,7 +36,7 @@ void manipulate() async {
 ![Page Insertion](screenshots/insert.png)
 *Figure: Feature to insert images and other PDF documents into a PDF file.*
 
-`pdf_utils` allows you to insert new pages (from images or other PDFs) into an existing document with flexible positioning.
+`pdf_utils_extended` allows you to insert new pages (from images or other PDFs) into an existing document with flexible positioning.
 
 ```dart
 // Insert an image after the second page

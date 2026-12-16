@@ -1,4 +1,4 @@
-group 'com.rashbip.pdf_utils'
+group 'com.rashbip.pdf_utils_extended'
 version '1.0-SNAPSHOT'
 
 buildscript {
@@ -26,7 +26,7 @@ apply plugin: 'com.android.library'
 apply plugin: 'kotlin-android'
 
 android {
-    namespace 'com.rashbip.pdf_utils'
+    namespace 'com.rashbip.pdf_utils_extended'
     compileSdk 35
 
     compileOptions {

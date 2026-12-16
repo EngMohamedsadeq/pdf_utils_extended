@@ -1,6 +1,6 @@
 # Lightweight PDF Thumbnails
 
-`pdf_utils` provides a specialized, high-performance engine for extracting rapid page previews.
+`pdf_utils_extended` provides a specialized, high-performance engine for extracting rapid page previews.
 
 ![Thumbnails Showcase](screenshots/get_thumbnails.png)
 *Figure: Lightweight page previews extracted at high speed.*

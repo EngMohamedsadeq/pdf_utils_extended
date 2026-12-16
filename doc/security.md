@@ -1,6 +1,6 @@
 # PDF Security
 
-`pdf_utils` provides encryption, decryption, and security permission analysis.
+`pdf_utils_extended` provides encryption, decryption, and security permission analysis.
 
 ## Password Protection
 ![Lock Unlock PDFs](screenshots/lock_unlock.png)
@@ -14,7 +14,7 @@
 Verify if a PDF is valid and see what permissions it has.
 
 ```dart
-import 'package:pdf_utils/pdf_utils.dart';
+import 'package:pdf_utils_extended/pdf_utils_extended.dart';
 
 void check() async {
   final validity = await PdfUtils.getValidity('/path/to/my_doc.pdf');
