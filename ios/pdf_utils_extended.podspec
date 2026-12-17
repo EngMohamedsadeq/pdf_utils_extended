@@ -1,9 +1,9 @@
 Pod::Spec.new do |s|
   s.name             = 'pdf_utils_extended'
-  s.version          = '2.1.0'
-  s.summary          = 'A comprehensive Flutter plugin for PDF manipulation, including professional invoice generation, image-to-PDF conversion, and PDF-to-image extraction.'
+  s.version          = '1.0.0'
+  s.summary          = 'Flutter plugin for native Android & iOS PDF compression, manipulation, encryption, text extraction, viewing, and invoices.'
   s.description      = <<-DESC
-A comprehensive Flutter plugin for PDF manipulation, including professional invoice generation, image-to-PDF conversion, and PDF-to-image extraction.
+Flutter plugin for native Android & iOS PDF compression, merge, split, page manipulation, encryption, watermarking, text extraction, viewing, and invoices.
                        DESC
   s.homepage         = 'https://github.com/EngMohamedsadeq/pdf_utils_extended'
   s.license          = { :file => '../LICENSE' }

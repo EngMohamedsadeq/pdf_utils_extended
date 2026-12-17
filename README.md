@@ -56,7 +56,7 @@ Add `pdf_utils_extended` to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  pdf_utils_extended: ^3.3.0
+  pdf_utils_extended: ^1.0.0
 ```
 
 ---

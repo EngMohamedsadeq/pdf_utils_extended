@@ -23,22 +23,27 @@ example/.metadata
 **/build/
 /coverage/
 
-# Ignore Android / Gradle artifacts
+# Ignore Android / Gradle artifacts & keystores
 **/.gradle/
 android/build/
 android/local.properties
 android/.cxx/
 android/captures/
 **/local.properties
+**/key.properties
+**/*.keystore
+**/*.jks
 
-# Ignore iOS / macOS / desktop ephemeral artifacts
+# Ignore iOS / macOS / desktop ephemeral & generated files
 ios/.symlinks/
 ios/Pods/
 **/ephemeral/
 **/.last_build_id
-
-# Don't publish screenshots if not desired (optional)
-# doc/screenshots/
+**/Generated.xcconfig
+**/flutter_export_environment.sh
+**/GeneratedPluginRegistrant.*
+**/generated_plugin_registrant.*
+**/generated_plugins.cmake
 
 # Ignore pubspec.lock as per package best practices
 pubspec.lock

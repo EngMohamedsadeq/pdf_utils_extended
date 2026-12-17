@@ -1,4 +1,4 @@
-# Unreleased
+# 1.0.0
 
 * **Package Rename & Cleanup**: Renamed package from `pdf_utils` to `pdf_utils_extended` across Dart, Android (`com.rashbip.pdf_utils_extended` / `PdfUtilsExtendedPlugin`), iOS (`pdf_utils_extended.podspec` / `PdfUtilsExtendedPlugin`), `MethodChannel` (`pdf_utils_extended`), example app, and documentation; cleaned tracked Gradle/IDE/lock files and updated `.gitignore` and `.pubignore`.
 * **AGP 9 & Built-in Kotlin Support**: Upgraded plugin & example Android builds to AGP `9.3.1`, Gradle `9.5.0`, Kotlin `2.4.20`, and `compileSdk 36` (`minSdk 24` preserved), removed legacy `kotlin-android` plugin application, migrated `kotlinOptions` to top-level `kotlin.compilerOptions` (`JVM_17`), and updated SDK constraints to Dart `^3.12.0` and Flutter `>=3.44.0` along with latest stable dependencies (`pdf ^3.13.1`, `pdfx ^2.11.1`, `path_provider ^2.1.6`, `intl ^0.20.3`).
