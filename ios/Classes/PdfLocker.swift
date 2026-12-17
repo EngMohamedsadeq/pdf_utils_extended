@@ -1,140 +1,102 @@
+import CoreGraphics
 import Foundation
 import PDFKit
 
-enum PdfLockerError: Error {
-    case fileNotFound
-    case invalidPassword
-    case pdfContextFailed
-    case dataWriteFailed
-
-    var nsError: NSError {
-        switch self {
-        case .fileNotFound:
-            return NSError(
-                domain: "PdfLockerError", code: 3001,
-                userInfo: [NSLocalizedDescriptionKey: "File not found"])
-        case .invalidPassword:
-            return NSError(
-                domain: "PdfLockerError", code: 3002,
-                userInfo: [NSLocalizedDescriptionKey: "Invalid password"])
-        case .pdfContextFailed:
-            return NSError(
-                domain: "PdfLockerError", code: 3003,
-                userInfo: [NSLocalizedDescriptionKey: "PDF context failed"])
-        case .dataWriteFailed:
-            return NSError(
-                domain: "PdfLockerError", code: 3004,
-                userInfo: [NSLocalizedDescriptionKey: "Data write failed"])
-        }
-    }
-}
-
 class PdfLocker {
 
-    func isEncryptedByTail(filePath: String) throws -> Bool {
-        let fileURL = URL(fileURLWithPath: filePath)
-        guard FileManager.default.fileExists(atPath: fileURL.path) else {
-            throw PdfLockerError.fileNotFound
-        }
-        do {
-            let fileHandle = try FileHandle(forReadingFrom: fileURL)
-            defer { try? fileHandle.close() }
+    func encryptPdf(
+        filePath: String,
+        ownerPassword: String,
+        userPassword: String,
+        allowPrinting: Bool,
+        allowCopy: Bool
+    ) throws -> String {
+        let sourceDoc = try PdfUtilsHelpers.openDocument(path: filePath)
+        let outURL = PdfUtilsHelpers.createTempPdfURL(prefix: "encrypted_")
 
-            let fileLength = try fileHandle.seekToEnd()
-            let readSize = UInt64(min(fileLength, 4096))
-
-            guard readSize > 0 else {
-                throw PdfLockerError.fileNotFound
-            }
-
-            try fileHandle.seek(toOffset: fileLength - readSize)
-            let buffer = fileHandle.readData(ofLength: Int(readSize))
-            let tailString = String(decoding: buffer, as: UTF8.self)
-
-            if let trailerRange = tailString.range(of: "trailer", options: [.backwards]) {
-                let dictSearchRange = trailerRange.lowerBound..<tailString.endIndex
-                if let dictStartRange = tailString.range(of: "<<", range: dictSearchRange),
-                    let dictEndRange = tailString.range(
-                        of: ">>", range: dictStartRange.upperBound..<tailString.endIndex)
-                {
-                    let trailerDict = tailString[
-                        dictStartRange.lowerBound..<dictEndRange.upperBound]
-                    if trailerDict.contains("/Encrypt") {
-                        return true
-                    }
-                }
-            }
-
-            if tailString.contains("/Encrypt") {
-                return true
-            }
-            return false
-        } catch {
-            throw PdfLockerError.dataWriteFailed
-        }
-    }
-
-    func isEncrypted(filePath: String) throws -> Bool {
-        let url = URL(fileURLWithPath: filePath)
-        guard let pdfDocument = PDFDocument(url: url) else {
-            throw PdfLockerError.fileNotFound
-        }
-        return pdfDocument.isEncrypted
-    }
-
-    func lock(filePath: String, ownerPassword: String, userPassword: String) throws {
-        let url = URL(fileURLWithPath: filePath)
-        guard let pdfDocument = PDFDocument(url: url) else {
-            throw PdfLockerError.fileNotFound
-        }
-
-        let data = NSMutableData()
-        let options: [CFString: Any] = [
-            kCGPDFContextUserPassword: userPassword,
+        var options: [CFString: Any] = [
             kCGPDFContextOwnerPassword: ownerPassword,
             kCGPDFContextEncryptionKeyLength: 128,
+            kCGPDFContextAllowsPrinting: allowPrinting,
+            kCGPDFContextAllowsCopying: allowCopy,
         ]
+        if !userPassword.isEmpty {
+            options[kCGPDFContextUserPassword] = userPassword
+        }
 
-        guard let consumer = CGDataConsumer(data: data as CFMutableData),
-            let context = CGContext(consumer: consumer, mediaBox: nil, options as CFDictionary)
+        guard let consumer = CGDataConsumer(url: outURL as CFURL),
+              let context = CGContext(consumer: consumer, mediaBox: nil, options as CFDictionary)
         else {
-            throw PdfLockerError.pdfContextFailed
+            try? FileManager.default.removeItem(at: outURL)
+            throw PdfPluginError.pdfContextFailed
         }
 
-        for i in 0..<pdfDocument.pageCount {
-            guard let page = pdfDocument.page(at: i) else { continue }
-            var mediaBox = page.bounds(for: .mediaBox)
-            context.beginPage(mediaBox: &mediaBox)
-            context.drawPDFPage(page.pageRef!)
-            context.endPage()
+        for i in 0..<sourceDoc.pageCount {
+            autoreleasepool {
+                guard let page = sourceDoc.page(at: i), let cgPage = page.pageRef else { return }
+                var mediaBox = page.bounds(for: .mediaBox)
+                context.beginPage(mediaBox: &mediaBox)
+                context.drawPDFPage(cgPage)
+                context.endPage()
+            }
         }
-
         context.closePDF()
-        let isSuccess = data.write(to: url, atomically: true)
-        if !isSuccess {
-            throw PdfLockerError.dataWriteFailed
+
+        guard FileManager.default.fileExists(atPath: outURL.path) else {
+            throw PdfPluginError.writeFailed(outURL.path)
         }
+        return outURL.path
     }
 
-    func unlock(filePath: String, password: String) throws -> Bool {
-        let url = URL(fileURLWithPath: filePath)
-        guard let pdfDocument = PDFDocument(url: url) else {
-            throw PdfLockerError.fileNotFound
-        }
-        let result = pdfDocument.unlock(withPassword: password)
-        guard result else {
-            return false
-        }
+    func decryptPdf(filePath: String, password: String) throws -> String {
+        let doc = try PdfUtilsHelpers.openDocument(path: filePath, password: password)
         let newDoc = PDFDocument()
-        for i in 0..<pdfDocument.pageCount {
-            if let page = pdfDocument.page(at: i) {
+        for i in 0..<doc.pageCount {
+            if let page = doc.page(at: i)?.copy() as? PDFPage {
                 newDoc.insert(page, at: i)
             }
         }
-        if newDoc.write(to: url) {
-            return true
+
+        let outURL = PdfUtilsHelpers.createTempPdfURL(prefix: "decrypted_")
+        guard newDoc.write(to: outURL) else {
+            try? FileManager.default.removeItem(at: outURL)
+            throw PdfPluginError.writeFailed(outURL.path)
         }
-        throw PdfLockerError.dataWriteFailed
+        return outURL.path
     }
 
+    func getValidityAndProtection(filePath: String, password: String) -> [Bool] {
+        guard !filePath.isEmpty, FileManager.default.fileExists(atPath: filePath) else {
+            return [false, false, false, false, false]
+        }
+        let url = URL(fileURLWithPath: filePath)
+        guard let doc = PDFDocument(url: url) else {
+            return [false, false, false, false, false]
+        }
+
+        let isEncrypted = doc.isEncrypted
+        if !isEncrypted {
+            return [true, false, false, true, true]
+        }
+
+        let isOpenProtected = doc.isLocked
+        if doc.isLocked {
+            if password.isEmpty || !doc.unlock(withPassword: password) {
+                return [true, true, true, false, false]
+            }
+        }
+
+        let canPrint = doc.allowsPrinting
+        let canModify = doc.allowsCopying
+        return [true, true, isOpenProtected, canPrint, canModify]
+    }
+
+    func getPagesSize(filePath: String) throws -> [[Double]] {
+        let doc = try PdfUtilsHelpers.openDocument(path: filePath)
+        return (0..<doc.pageCount).compactMap { idx in
+            guard let page = doc.page(at: idx) else { return nil }
+            let size = PdfUtilsHelpers.effectivePageSize(for: page)
+            return [Double(idx + 1), Double(size.width), Double(size.height)]
+        }
+    }
 }

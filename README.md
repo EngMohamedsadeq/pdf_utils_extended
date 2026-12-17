@@ -6,7 +6,7 @@ A comprehensive, standalone Flutter plugin for professional PDF manipulation and
 [![Dart](https://img.shields.io/badge/language-Dart-blue.svg)](https://dart.dev)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-[**Pub.dev**](https://pub.dev/packages/pdf_utils_extended) | [**Upstream Repository**](https://github.com/rashbip/pdf_utils) | [**Documentation**](doc/invoice_generation.md)
+[**Pub.dev**](https://pub.dev/packages/pdf_utils_extended) | [**Repository**](https://github.com/EngMohamedsadeq/pdf_utils_extended) | [**Issues**](https://github.com/EngMohamedsadeq/pdf_utils_extended/issues) | [**Documentation**](doc/invoice_generation.md)
 
 ---
 
@@ -164,3 +164,4 @@ Check the `example` folder for a complete demonstration of the plugin's features
 ## License
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+Originally based on [pdf_utils](https://github.com/rashbip/pdf_utils) by rashbip (Rashidul Hasan Biplob).

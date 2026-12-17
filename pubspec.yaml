@@ -1,7 +1,9 @@
 name: pdf_utils_extended
 description: "A comprehensive Flutter plugin for PDF manipulation, including professional invoice generation, image-to-PDF conversion, and PDF-to-image extraction."
 version: 3.3.0
-homepage: https://github.com/rashbip/pdf_utils
+homepage: https://github.com/EngMohamedsadeq/pdf_utils_extended
+repository: https://github.com/EngMohamedsadeq/pdf_utils_extended
+issue_tracker: https://github.com/EngMohamedsadeq/pdf_utils_extended/issues
 
 environment:
   sdk: ^3.12.0

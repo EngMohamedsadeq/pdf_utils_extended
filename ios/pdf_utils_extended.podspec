@@ -5,7 +5,7 @@ Pod::Spec.new do |s|
   s.description      = <<-DESC
 A comprehensive Flutter plugin for PDF manipulation, including professional invoice generation, image-to-PDF conversion, and PDF-to-image extraction.
                        DESC
-  s.homepage         = 'https://github.com/rashbip/pdf_utils'
+  s.homepage         = 'https://github.com/EngMohamedsadeq/pdf_utils_extended'
   s.license          = { :file => '../LICENSE' }
   s.author           = { 'BiplobORG' => 'biplob2055bd@gmail.com' }
   s.source           = { :path => '.' }

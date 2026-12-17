@@ -1,225 +1,348 @@
 import Flutter
-import UIKit
 import PDFKit
+import UIKit
 
 public class PdfUtilsExtendedPlugin: NSObject, FlutterPlugin {
-  private let pdfLocker = PdfLocker()
-  private let pdfMerger = PdfMerger()
+    private let pdfLocker = PdfLocker()
+    private let pdfMerger = PdfMerger()
+    private let workerQueue = DispatchQueue(
+        label: "com.rashbip.pdf_utils_extended.worker",
+        qos: .userInitiated,
+        attributes: .concurrent
+    )
 
-  public static func register(with registrar: FlutterPluginRegistrar) {
-    let channel = FlutterMethodChannel(name: "pdf_utils_extended", binaryMessenger: registrar.messenger())
-    let instance = PdfUtilsExtendedPlugin()
-    registrar.addMethodCallDelegate(instance, channel: channel)
-  }
-
-  public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
-    switch call.method {
-    case "getPlatformVersion":
-      result("iOS " + UIDevice.current.systemVersion)
-    case "isEncrypted":
-      guard let args = call.arguments as? [String: Any],
-            let filePath = args["filePath"] as? String else {
-        result(FlutterError(code: "INVALID_ARGUMENTS", message: "File path is null", details: nil))
-        return
-      }
-      do {
-        let isEncrypted = try pdfLocker.isEncrypted(filePath: filePath)
-        result(isEncrypted)
-      } catch {
-        result(FlutterError(code: "IS_ENCRYPTED_FAILED", message: error.localizedDescription, details: nil))
-      }
-    case "lock":
-      guard let args = call.arguments as? [String: Any],
-            let filePath = args["filePath"] as? String,
-            let userPassword = args["userPassword"] as? String,
-            let ownerPassword = args["ownerPassword"] as? String else {
-        result(FlutterError(code: "INVALID_ARGUMENTS", message: "File path or password is null", details: nil))
-        return
-      }
-      do {
-        try pdfLocker.lock(filePath: filePath, ownerPassword: ownerPassword, userPassword: userPassword)
-        result(true)
-      } catch {
-        result(FlutterError(code: "LOCK_FAILED", message: error.localizedDescription, details: nil))
-      }
-    case "unlock":
-      guard let args = call.arguments as? [String: Any],
-            let filePath = args["filePath"] as? String,
-            let password = args["password"] as? String else {
-        result(FlutterError(code: "INVALID_ARGUMENTS", message: "File path or password is null", details: nil))
-        return
-      }
-      do {
-        let success = try pdfLocker.unlock(filePath: filePath, password: password)
-        result(success)
-      } catch {
-        result(FlutterError(code: "UNLOCK_FAILED", message: error.localizedDescription, details: nil))
-      }
-    case "mergePdfFiles":
-      guard let args = call.arguments as? [String: Any],
-            let filesPath = args["filesPath"] as? [String],
-            let outputPath = args["outputPath"] as? String else {
-        result(FlutterError(code: "INVALID_ARGUMENTS", message: "Files path or output path is null", details: nil))
-        return
-      }
-      do {
-        let path = try pdfMerger.mergePdfFiles(filesPath: filesPath, outputPath: outputPath)
-        result(path)
-      } catch {
-        result(FlutterError(code: "MERGE_PDF_FILES_FAILED", message: error.localizedDescription, details: nil))
-      }
-    case "choosePagesIndexToMerge":
-      guard let args = call.arguments as? [String: Any],
-            let inputPath = args["inputPath"] as? String,
-            let outputPath = args["outputPath"] as? String,
-            let pagesIndex = args["pagesIndex"] as? [Int] else {
-        result(FlutterError(code: "INVALID_ARGUMENTS", message: "Input path, output path or pages is null", details: nil))
-        return
-      }
-      do {
-        let path = try pdfMerger.choosePagesIndexToMerge(inputPath: inputPath, outputPath: outputPath, pagesIndex: pagesIndex)
-        result(path)
-      } catch {
-        result(FlutterError(code: "CHOOSE_PAGES_TO_MERGE_FAILED", message: error.localizedDescription, details: nil))
-      }
-    case "mergeImagesToPdf":
-      guard let args = call.arguments as? [String: Any],
-            let imagesPath = args["imagesPath"] as? [String],
-            let outputPath = args["outputPath"] as? String else {
-        result(FlutterError(code: "INVALID_ARGUMENTS", message: "Images path or output path is null", details: nil))
-        return
-      }
-      do {
-        let config = try ImagesToPdfConfig(from: args["config"] as? [String: Any])
-        let path = try pdfMerger.imagesToPdf(imagesPath: imagesPath, outputPath: outputPath, config: config)
-        result(path)
-      } catch {
-        result(FlutterError(code: "MERGE_IMAGES_TO_PDF_FAILED", message: error.localizedDescription, details: nil))
-      }
-    case "pdfToImages":
-      guard let args = call.arguments as? [String: Any],
-            let inputPath = args["inputPath"] as? String,
-            let outputDirectory = args["outputDirectory"] as? String else {
-        result(FlutterError(code: "INVALID_ARGUMENTS", message: "Input path or output directory is null", details: nil))
-        return
-      }
-      do {
-        let config = PdfToImagesConfig(from: args["config"] as? [String: Any])
-        let paths = try PdfToImageHelper.pdfToImages(inputPath: inputPath, outputDirectory: outputDirectory, config: config)
-        result(paths)
-      } catch {
-        result(FlutterError(code: "PDF_TO_IMAGES_FAILED", message: error.localizedDescription, details: nil))
-      }
-    case "initDoc":
-      guard let args = call.arguments as? [String: Any],
-            let path = args["path"] as? String else {
-        result(FlutterError(code: "INVALID_ARGUMENTS", message: "Path is null", details: nil))
-        return
-      }
-      let password = args["password"] as? String ?? ""
-      initDoc(result: result, path: path, password: password)
-    case "getDocPageText":
-      guard let args = call.arguments as? [String: Any],
-            let path = args["path"] as? String,
-            let pageNumber = args["number"] as? Int else {
-        result(FlutterError(code: "INVALID_ARGUMENTS", message: "Path or page number is null", details: nil))
-        return
-      }
-      let password = args["password"] as? String ?? ""
-      getDocPageText(result: result, path: path, password: password, pageNumber: pageNumber)
-    case "getDocText":
-      guard let args = call.arguments as? [String: Any],
-            let path = args["path"] as? String,
-            let missingPagesNumbers = args["missingPagesNumbers"] as? [Int] else {
-        result(FlutterError(code: "INVALID_ARGUMENTS", message: "Path or pages is null", details: nil))
-        return
-      }
-      let password = args["password"] as? String ?? ""
-      getDocText(result: result, path: path, password: password, missingPagesNumbers: missingPagesNumbers)
-    default:
-      result(FlutterMethodNotImplemented)
+    public static func register(with registrar: FlutterPluginRegistrar) {
+        let channel = FlutterMethodChannel(
+            name: "pdf_utils_extended",
+            binaryMessenger: registrar.messenger()
+        )
+        let instance = PdfUtilsExtendedPlugin()
+        registrar.addMethodCallDelegate(instance, channel: channel)
     }
-  }
 
-  private func initDoc(result: @escaping FlutterResult, path: String, password: String) {
-    DispatchQueue.global(qos: .userInitiated).async {
-      guard let doc = self.getDoc(path: path, password: password) else {
-        DispatchQueue.main.async {
-          result(FlutterError(code: "INIT_DOC_FAILED", message: "Could not open document", details: nil))
+    public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+        let args = call.arguments as? [String: Any] ?? [:]
+
+        switch call.method {
+        case "getPlatformVersion":
+            result("iOS " + UIDevice.current.systemVersion)
+
+        case "getPageCount":
+            let filePath = args["filePath"] as? String ?? ""
+            let password = args["password"] as? String ?? ""
+            executeInBackground(result: result) {
+                let doc = try PdfUtilsHelpers.openDocument(path: filePath, password: password)
+                return doc.pageCount
+            }
+
+        case "initDoc", "getDocInfo":
+            let filePath = (args["filePath"] as? String) ?? (args["path"] as? String) ?? ""
+            let password = args["password"] as? String ?? ""
+            executeInBackground(result: result) {
+                let doc = try PdfUtilsHelpers.openDocument(path: filePath, password: password)
+                let dateFormatter = DateFormatter()
+                dateFormatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+
+                let attrs = doc.documentAttributes ?? [:]
+                let creationDate = (attrs[PDFDocumentAttribute.creationDateAttribute] as? Date)
+                    .map { dateFormatter.string(from: $0) } ?? ""
+                let modificationDate = (attrs[PDFDocumentAttribute.modificationDateAttribute] as? Date)
+                    .map { dateFormatter.string(from: $0) } ?? ""
+
+                let keywordsStr: String
+                if let keywords = attrs[PDFDocumentAttribute.keywordsAttribute] as? [String] {
+                    keywordsStr = keywords.joined(separator: ", ")
+                } else {
+                    keywordsStr = (attrs[PDFDocumentAttribute.keywordsAttribute] as? String) ?? ""
+                }
+
+                let info: [String: Any] = [
+                    "author": (attrs[PDFDocumentAttribute.authorAttribute] as? String) ?? "",
+                    "creationDate": creationDate,
+                    "modificationDate": modificationDate,
+                    "creator": (attrs[PDFDocumentAttribute.creatorAttribute] as? String) ?? "",
+                    "producer": (attrs[PDFDocumentAttribute.producerAttribute] as? String) ?? "",
+                    "keywords": keywordsStr,
+                    "title": (attrs[PDFDocumentAttribute.titleAttribute] as? String) ?? "",
+                    "subject": (attrs[PDFDocumentAttribute.subjectAttribute] as? String) ?? "",
+                ]
+                return ["length": doc.pageCount, "info": info]
+            }
+
+        case "getDocPageText", "extractPageText":
+            let filePath = (args["filePath"] as? String) ?? (args["path"] as? String) ?? ""
+            let pageNumber = (args["pageNumber"] as? NSNumber)?.intValue
+                ?? (args["number"] as? NSNumber)?.intValue
+                ?? 1
+            let password = args["password"] as? String ?? ""
+            executeInBackground(result: result) {
+                let doc = try PdfUtilsHelpers.openDocument(path: filePath, password: password)
+                guard pageNumber >= 1 && pageNumber <= doc.pageCount,
+                      let page = doc.page(at: pageNumber - 1)
+                else {
+                    throw PdfPluginError.invalidPageRange(
+                        "Page number \(pageNumber) is out of range (1..\(doc.pageCount))"
+                    )
+                }
+                return page.string ?? ""
+            }
+
+        case "getDocText", "extractFullText":
+            let filePath = (args["filePath"] as? String) ?? (args["path"] as? String) ?? ""
+            let rawPages = (args["pageNumbers"] as? [Any]) ?? (args["missingPagesNumbers"] as? [Any]) ?? []
+            let pageNumbers = rawPages.compactMap { ($0 as? NSNumber)?.intValue }
+            let password = args["password"] as? String ?? ""
+            executeInBackground(result: result) {
+                let doc = try PdfUtilsHelpers.openDocument(path: filePath, password: password)
+                if pageNumbers.isEmpty {
+                    return [doc.string ?? ""]
+                }
+                var texts: [String] = []
+                texts.reserveCapacity(pageNumbers.count)
+                for pageNum in pageNumbers {
+                    guard pageNum >= 1 && pageNum <= doc.pageCount,
+                          let page = doc.page(at: pageNum - 1)
+                    else {
+                        throw PdfPluginError.invalidPageRange(
+                            "Page number \(pageNum) is out of range (1..\(doc.pageCount))"
+                        )
+                    }
+                    texts.append(page.string ?? "")
+                }
+                return texts
+            }
+
+        case "nativeImagesToPdf":
+            let imagesPath = args["imagesPath"] as? [String] ?? []
+            let createSingle = args["createSingle"] as? Bool ?? true
+            executeInBackground(result: result) {
+                try ImagesToPdfHelper.imagesToPdfs(imagesPath: imagesPath, createSingle: createSingle)
+            }
+
+        case "mergePdfs":
+            let filesPath = args["filesPath"] as? [String] ?? []
+            executeInBackground(result: result) {
+                try self.pdfMerger.mergePdfs(filesPath: filesPath)
+            }
+
+        case "splitPdfByPageCount":
+            let filePath = args["filePath"] as? String ?? ""
+            let pageCount = (args["pageCount"] as? NSNumber)?.intValue ?? 1
+            executeInBackground(result: result) {
+                try self.pdfMerger.splitPdfByPageCount(filePath: filePath, pageCount: pageCount)
+            }
+
+        case "splitPdfByPageNumbers":
+            let filePath = args["filePath"] as? String ?? ""
+            let pageNumbers = (args["pageNumbers"] as? [Any])?.compactMap { ($0 as? NSNumber)?.intValue } ?? []
+            executeInBackground(result: result) {
+                try self.pdfMerger.splitPdfByPageNumbers(filePath: filePath, pageNumbers: pageNumbers)
+            }
+
+        case "handlePageManipulation":
+            let filePath = args["filePath"] as? String ?? ""
+            let reorder = (args["reorder"] as? [Any])?.compactMap { ($0 as? NSNumber)?.intValue } ?? []
+            let delete = (args["delete"] as? [Any])?.compactMap { ($0 as? NSNumber)?.intValue } ?? []
+            let rawRotate = args["rotate"] as? [[String: Any]] ?? []
+            let rotateList = rawRotate.map { item in
+                PageRotationInfo(
+                    pageNumber: (item["pageNumber"] as? NSNumber)?.intValue ?? 0,
+                    rotationAngle: (item["rotationAngle"] as? NSNumber)?.intValue ?? 0
+                )
+            }
+            executeInBackground(result: result) {
+                try self.pdfMerger.manipulatePages(
+                    filePath: filePath,
+                    reorder: reorder,
+                    delete: delete,
+                    rotate: rotateList
+                )
+            }
+
+        case "addPage":
+            let filePath = args["filePath"] as? String ?? ""
+            let insertPath = args["insertPath"] as? String ?? ""
+            let index = (args["index"] as? NSNumber)?.intValue ?? 0
+            executeInBackground(result: result) {
+                try self.pdfMerger.insertPage(sourcePath: filePath, insertPath: insertPath, index: index)
+            }
+
+        case "resizePdf":
+            let filePath = args["filePath"] as? String ?? ""
+            let width = (args["width"] as? NSNumber)?.doubleValue ?? 595.0
+            let height = (args["height"] as? NSNumber)?.doubleValue ?? 842.0
+            let pages = (args["pages"] as? [Any])?.compactMap { ($0 as? NSNumber)?.intValue }
+            executeInBackground(result: result) {
+                try self.pdfMerger.resizePdf(
+                    filePath: filePath,
+                    targetWidth: CGFloat(width),
+                    targetHeight: CGFloat(height),
+                    pagesIndex: pages
+                )
+            }
+
+        case "removeBlankPages":
+            let filePath = args["filePath"] as? String ?? ""
+            executeInBackground(result: result) {
+                try PdfOverlayHelper.removeBlankPages(filePath: filePath)
+            }
+
+        case "compressPdf":
+            let filePath = args["filePath"] as? String ?? ""
+            let quality = (args["quality"] as? NSNumber)?.intValue ?? 80
+            let scale = (args["scale"] as? NSNumber)?.doubleValue ?? 1.0
+            let unEmbedFonts = args["unEmbedFonts"] as? Bool ?? false
+            executeInBackground(result: result) {
+                try PdfCompressor.compressPdf(
+                    path: filePath,
+                    quality: quality,
+                    scale: scale,
+                    unEmbedFonts: unEmbedFonts
+                )
+            }
+
+        case "addWatermark":
+            let filePath = args["filePath"] as? String ?? ""
+            let text = args["text"] as? String ?? ""
+            let imagePath = args["imagePath"] as? String
+            let fontSize = (args["fontSize"] as? NSNumber)?.doubleValue ?? 40.0
+            let color = args["color"] as? String ?? "#000000"
+            let backgroundColor = args["backgroundColor"] as? String
+            let opacity = (args["opacity"] as? NSNumber)?.doubleValue ?? 0.5
+            let placementStr = args["placement"] as? String ?? "CENTER"
+            let placement = WatermarkPlacement(rawValue: placementStr) ?? .CENTER
+            let customX = (args["x"] as? NSNumber)?.doubleValue.map { CGFloat($0) }
+            let customY = (args["y"] as? NSNumber)?.doubleValue.map { CGFloat($0) }
+            executeInBackground(result: result) {
+                try PdfOverlayHelper.addWatermark(
+                    filePath: filePath,
+                    text: text,
+                    imagePath: imagePath,
+                    fontSize: CGFloat(fontSize),
+                    colorHex: color,
+                    backgroundColorHex: backgroundColor,
+                    opacity: CGFloat(opacity),
+                    placement: placement,
+                    customX: customX,
+                    customY: customY
+                )
+            }
+
+        case "addPageNumbers":
+            let filePath = args["filePath"] as? String ?? ""
+            let customText = args["customText"] as? String
+            let imagePath = args["imagePath"] as? String
+            let fontSize = (args["fontSize"] as? NSNumber)?.doubleValue ?? 12.0
+            let placementStr = args["placement"] as? String ?? "BOTTOM_CENTER"
+            let placement = TextPlacement(rawValue: placementStr) ?? .BOTTOM_CENTER
+            let pages = (args["pages"] as? [Any])?.compactMap { ($0 as? NSNumber)?.intValue }
+            executeInBackground(result: result) {
+                try PdfOverlayHelper.addPageNumbers(
+                    filePath: filePath,
+                    customText: customText,
+                    imagePath: imagePath,
+                    fontSize: CGFloat(fontSize),
+                    placement: placement,
+                    pagesIndex: pages
+                )
+            }
+
+        case "printPdf":
+            let filePath = args["filePath"] as? String ?? ""
+            let jobName = args["jobName"] as? String ?? "PDF Print Job"
+            PdfOverlayHelper.printPdf(filePath: filePath, jobName: jobName) { error in
+                if let error = error {
+                    result(FlutterError(code: "PDF_ERROR", message: error.localizedDescription, details: nil))
+                } else {
+                    result(nil)
+                }
+            }
+
+        case "encryptPdf":
+            let filePath = args["filePath"] as? String ?? ""
+            let userPassword = args["userPassword"] as? String ?? ""
+            let ownerPassword = args["ownerPassword"] as? String ?? ""
+            let perms = args["permissions"] as? [String: Bool] ?? [:]
+            let allowPrinting = perms["allowPrinting"] ?? true
+            let allowCopy = perms["allowCopy"] ?? true
+            executeInBackground(result: result) {
+                try self.pdfLocker.encryptPdf(
+                    filePath: filePath,
+                    ownerPassword: ownerPassword,
+                    userPassword: userPassword,
+                    allowPrinting: allowPrinting,
+                    allowCopy: allowCopy
+                )
+            }
+
+        case "decryptPdf":
+            let filePath = args["filePath"] as? String ?? ""
+            let password = args["password"] as? String ?? ""
+            executeInBackground(result: result) {
+                try self.pdfLocker.decryptPdf(filePath: filePath, password: password)
+            }
+
+        case "getValidityAndProtection":
+            let filePath = args["filePath"] as? String ?? ""
+            let password = args["password"] as? String ?? ""
+            executeInBackground(result: result) {
+                self.pdfLocker.getValidityAndProtection(filePath: filePath, password: password)
+            }
+
+        case "getPagesSize":
+            let filePath = args["filePath"] as? String ?? ""
+            executeInBackground(result: result) {
+                try self.pdfLocker.getPagesSize(filePath: filePath)
+            }
+
+        case "pdfToImages":
+            let inputPath = args["inputPath"] as? String ?? ""
+            let outputDirectory = args["outputDirectory"] as? String ?? ""
+            let config = PdfToImagesConfig(from: args["config"] as? [String: Any])
+            executeInBackground(result: result) {
+                try PdfToImageHelper.pdfToImages(
+                    inputPath: inputPath,
+                    outputDirectory: outputDirectory,
+                    config: config
+                )
+            }
+
+        case "pdfToLongImage":
+            let inputPath = args["inputPath"] as? String ?? ""
+            let outputPath = args["outputPath"] as? String ?? ""
+            let config = PdfToImagesConfig(from: args["config"] as? [String: Any])
+            executeInBackground(result: result) {
+                try PdfToImageHelper.pdfToLongImage(
+                    inputPath: inputPath,
+                    outputPath: outputPath,
+                    config: config
+                )
+            }
+
+        default:
+            result(FlutterMethodNotImplemented)
         }
-        return
-      }
-      let length = doc.pageCount
-      let dateFormatter = DateFormatter()
-      dateFormatter.dateFormat = "yyyy-MM-dd hh:mm:ss"
-      
-      let attrs = doc.documentAttributes ?? [:]
-      let creationDate = (attrs[PDFDocumentAttribute.creationDateAttribute] as? Date).map { dateFormatter.string(from: $0) }
-      let modificationDate = (attrs[PDFDocumentAttribute.modificationDateAttribute] as? Date).map { dateFormatter.string(from: $0) }
-      
-      let info: [String: Any] = [
-        "author": attrs[PDFDocumentAttribute.authorAttribute] ?? "",
-        "creationDate": creationDate ?? "",
-        "modificationDate": modificationDate ?? "",
-        "creator": attrs[PDFDocumentAttribute.creatorAttribute] ?? "",
-        "producer": attrs[PDFDocumentAttribute.producerAttribute] ?? "",
-        "keywords": attrs[PDFDocumentAttribute.keywordsAttribute] ?? "",
-        "title": attrs[PDFDocumentAttribute.titleAttribute] ?? "",
-        "subject": attrs[PDFDocumentAttribute.subjectAttribute] ?? ""
-      ]
-      let data: [String: Any] = ["length": length, "info": info]
-      DispatchQueue.main.async {
-        result(data)
-      }
     }
-  }
 
-  private func getDocPageText(result: @escaping FlutterResult, path: String, password: String, pageNumber: Int) {
-    DispatchQueue.global(qos: .userInitiated).async {
-      guard let doc = self.getDoc(path: path, password: password),
-            let page = doc.page(at: pageNumber - 1) else {
-        DispatchQueue.main.async {
-          result(FlutterError(code: "GET_PAGE_TEXT_FAILED", message: "Could not get page text", details: nil))
+    private func executeInBackground(
+        result: @escaping FlutterResult,
+        block: @escaping () throws -> Any?
+    ) {
+        workerQueue.async {
+            do {
+                let value = try block()
+                DispatchQueue.main.async {
+                    result(value)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    result(FlutterError(
+                        code: "PDF_ERROR",
+                        message: error.localizedDescription,
+                        details: nil
+                    ))
+                }
+            }
         }
-        return
-      }
-      let text = page.string ?? ""
-      DispatchQueue.main.async {
-        result(text)
-      }
     }
-  }
-
-  private func getDocText(result: @escaping FlutterResult, path: String, password: String, missingPagesNumbers: [Int]) {
-    DispatchQueue.global(qos: .userInitiated).async {
-      guard let doc = self.getDoc(path: path, password: password) else {
-        DispatchQueue.main.async {
-          result(FlutterError(code: "GET_DOC_TEXT_FAILED", message: "Could not get doc text", details: nil))
-        }
-        return
-      }
-      var missingPagesTexts = [String]()
-      for pageNumber in missingPagesNumbers {
-        if let page = doc.page(at: pageNumber - 1) {
-          missingPagesTexts.append(page.string ?? "")
-        } else {
-          missingPagesTexts.append("")
-        }
-      }
-      DispatchQueue.main.async {
-        result(missingPagesTexts)
-      }
-    }
-  }
-
-  private func getDoc(path: String, password: String = "") -> PDFDocument? {
-    let url = URL(fileURLWithPath: path)
-    guard let doc = PDFDocument(url: url) else { return nil }
-    if doc.isEncrypted {
-      if !doc.unlock(withPassword: password) {
-        return nil
-      }
-    }
-    return doc
-  }
 }

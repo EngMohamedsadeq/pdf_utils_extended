@@ -1,3 +1,5 @@
+import CoreGraphics
+import Foundation
 import PDFKit
 import UIKit
 
@@ -12,12 +14,18 @@ struct PdfToImagesConfig {
     let pagesIndex: [Int]?
     let imgFormat: ImageFormat
     let quality: Int
+    let scale: CGFloat
 
-    init(pagesIndex: [Int]? = nil, imgFormat: ImageFormat = .png, quality: Int = 100) {
-        let clampedQuality = max(0, min(quality, 100))
+    init(
+        pagesIndex: [Int]? = nil,
+        imgFormat: ImageFormat = .png,
+        quality: Int = 100,
+        scale: CGFloat = 3.0
+    ) {
         self.pagesIndex = pagesIndex
         self.imgFormat = imgFormat
-        self.quality = clampedQuality
+        self.quality = max(1, min(quality, 100))
+        self.scale = max(0.05, scale)
     }
 
     init(from dict: [String: Any]?) {
@@ -27,178 +35,181 @@ struct PdfToImagesConfig {
         }
 
         let rawPages = dict["pagesIndex"] as? [Any]
-        let parsedPages = rawPages?.compactMap { $0 as? Int }
+        let parsedPages = rawPages?.compactMap { ($0 as? NSNumber)?.intValue }
         let formatRaw = (dict["imgFormat"] as? String)?.lowercased()
         let format = formatRaw.flatMap { ImageFormat(rawValue: $0) } ?? .png
-        let quality = dict["quality"] as? Int ?? 100
+        let quality = (dict["quality"] as? NSNumber)?.intValue ?? 100
+        let scale = (dict["scale"] as? NSNumber)?.doubleValue ?? 3.0
 
         self = PdfToImagesConfig(
             pagesIndex: parsedPages?.isEmpty == true ? nil : parsedPages,
             imgFormat: format,
-            quality: quality)
+            quality: quality,
+            scale: CGFloat(scale)
+        )
     }
 
     var normalizedQuality: CGFloat { CGFloat(quality) / 100.0 }
 }
 
-enum PdfToImageError: Error {
-    case outOfPage
-    case fileNotFound
-    case imageDrawFailed
-}
-
 class PdfToImageHelper {
 
-    static func pdfToImages(inputPath: String, outputDirectory: String, config: PdfToImagesConfig?)
-        throws -> [String]
-    {
-        guard let pdfDocument = PDFDocument(url: URL(fileURLWithPath: inputPath)) else {
-            throw PdfToImageError.fileNotFound
-        }
+    static func pdfToImages(
+        inputPath: String,
+        outputDirectory: String,
+        config: PdfToImagesConfig?
+    ) throws -> [String] {
+        let pdfDocument = try PdfUtilsHelpers.openDocument(path: inputPath)
+        let resolvedConfig = config ?? PdfToImagesConfig()
 
         let outputURL = URL(fileURLWithPath: outputDirectory, isDirectory: true)
         if !FileManager.default.fileExists(atPath: outputURL.path) {
-            try FileManager.default.createDirectory(
-                at: outputURL, withIntermediateDirectories: true)
-        }
-        let config = config ?? PdfToImagesConfig()
-        let targetPages: [Int]
-        if let pages = config.pagesIndex {
-            targetPages = pages
-        } else {
-            targetPages = Array(0..<pdfDocument.pageCount)
+            try FileManager.default.createDirectory(at: outputURL, withIntermediateDirectories: true)
         }
 
+        let targetPages = resolvedConfig.pagesIndex ?? Array(0..<pdfDocument.pageCount)
         guard targetPages.allSatisfy({ $0 >= 0 && $0 < pdfDocument.pageCount }) else {
-            throw PdfToImageError.outOfPage
+            throw PdfPluginError.invalidPageRange("pageNumbers is invalid")
         }
 
-        var imagesPath = [String]()
+        var imagesPath: [String] = []
         imagesPath.reserveCapacity(targetPages.count)
 
         for index in targetPages {
             try autoreleasepool {
                 guard let pdfPage = pdfDocument.page(at: index) else {
-                    throw PdfToImageError.outOfPage
+                    throw PdfPluginError.invalidPageRange("Invalid page index: \(index)")
                 }
 
-                let mediaBoxRect = pdfPage.bounds(for: .cropBox)
-                let renderSize = mediaBoxRect.size
-                let rendererFormat = UIGraphicsImageRendererFormat.default()
+                let pageSize = PdfUtilsHelpers.effectivePageSize(for: pdfPage)
+                let renderSize = CGSize(
+                    width: max(1.0, (pageSize.width * resolvedConfig.scale).rounded()),
+                    height: max(1.0, (pageSize.height * resolvedConfig.scale).rounded())
+                )
+
+                let rendererFormat = UIGraphicsImageRendererFormat()
+                rendererFormat.scale = 1.0
                 rendererFormat.opaque = true
                 let renderer = UIGraphicsImageRenderer(size: renderSize, format: rendererFormat)
 
-                let renderingActions: (UIGraphicsImageRendererContext) -> Void = { context in
-                    context.cgContext.setFillColor(UIColor.white.cgColor)
-                    context.cgContext.fill(CGRect(origin: .zero, size: renderSize))
+                let drawActions: (UIGraphicsImageRendererContext) -> Void = { context in
                     let cgContext = context.cgContext
-                    cgContext.translateBy(x: 0.0, y: renderSize.height)
-                    cgContext.scaleBy(x: 1, y: -1)
+                    cgContext.setFillColor(UIColor.white.cgColor)
+                    cgContext.fill(CGRect(origin: .zero, size: renderSize))
 
+                    cgContext.translateBy(x: 0.0, y: renderSize.height)
+                    cgContext.scaleBy(x: resolvedConfig.scale, y: -resolvedConfig.scale)
                     pdfPage.draw(with: .cropBox, to: cgContext)
                 }
 
-                let fileURL = createFileURL(
-                    directory: outputURL, format: config.imgFormat, index: index)
+                let timestamp = Int(Date().timeIntervalSince1970 * 1000)
+                let fileName = "split_page_\(timestamp)_\(index + 1).\(resolvedConfig.imgFormat.fileExtension)"
+                let fileURL = outputURL.appendingPathComponent(fileName)
+
                 let imageData: Data
-                switch config.imgFormat {
+                switch resolvedConfig.imgFormat {
                 case .png:
-                    imageData = renderer.pngData(actions: renderingActions)
+                    imageData = renderer.pngData(actions: drawActions)
                 case .jpg:
                     imageData = renderer.jpegData(
-                        withCompressionQuality: config.normalizedQuality,
-                        actions: renderingActions)
+                        withCompressionQuality: resolvedConfig.normalizedQuality,
+                        actions: drawActions
+                    )
                 }
 
-                try imageData.write(to: fileURL)
+                try imageData.write(to: fileURL, options: .atomic)
                 imagesPath.append(fileURL.path)
             }
         }
+
         return imagesPath
     }
 
-    private static func createFileURL(directory: URL, format: ImageFormat, index: Int?) -> URL {
-        let fileName: String
-        if let pageIndex = index {
-            fileName = "image_page_\(pageIndex + 1).\(format.fileExtension)"
-        } else {
-            fileName = "image.\(format.fileExtension)"
-        }
-        return directory.appendingPathComponent(fileName)
-    }
+    static func pdfToLongImage(
+        inputPath: String,
+        outputPath: String,
+        config: PdfToImagesConfig?
+    ) throws -> String {
+        let pdfDocument = try PdfUtilsHelpers.openDocument(path: inputPath)
+        let resolvedConfig = config ?? PdfToImagesConfig()
 
-    static func pdfToLongImage(inputPath: String, outputPath: String, config: PdfToImagesConfig?)
-        throws -> String
-    {
-        guard let pdfDocument = PDFDocument(url: URL(fileURLWithPath: inputPath)) else {
-            throw PdfToImageError.fileNotFound
-        }
-        let config = config ?? PdfToImagesConfig()
-        let targetPages: [Int]
-        if let pages = config.pagesIndex {
-            targetPages = pages
-        } else {
-            targetPages = Array(0..<pdfDocument.pageCount)
+        let targetPages = resolvedConfig.pagesIndex ?? Array(0..<pdfDocument.pageCount)
+        guard !targetPages.isEmpty,
+              targetPages.allSatisfy({ $0 >= 0 && $0 < pdfDocument.pageCount })
+        else {
+            throw PdfPluginError.invalidPageRange("pageNumbers is invalid")
         }
 
-        guard targetPages.allSatisfy({ $0 >= 0 && $0 < pdfDocument.pageCount }) else {
-            throw PdfToImageError.outOfPage
-        }
-        var images: [UIImage] = []
+        var pageSizes: [CGSize] = []
+        pageSizes.reserveCapacity(targetPages.count)
+        var maxWidth: CGFloat = 0
+        var totalHeight: CGFloat = 0
+
         for index in targetPages {
-            guard let pdfPage = pdfDocument.page(at: index) else { throw PdfToImageError.outOfPage }
-            let mediaBoxRect = pdfPage.bounds(for: .cropBox)
-            let renderSize = mediaBoxRect.size
+            guard let pdfPage = pdfDocument.page(at: index) else {
+                throw PdfPluginError.invalidPageRange("Invalid page index: \(index)")
+            }
+            let pageSize = PdfUtilsHelpers.effectivePageSize(for: pdfPage)
+            let renderSize = CGSize(
+                width: max(1.0, (pageSize.width * resolvedConfig.scale).rounded()),
+                height: max(1.0, (pageSize.height * resolvedConfig.scale).rounded())
+            )
+            pageSizes.append(renderSize)
+            maxWidth = max(maxWidth, renderSize.width)
+            totalHeight += renderSize.height
+        }
 
-            let renderer = UIGraphicsImageRenderer(size: renderSize)
-            let image = renderer.image { context in
-                UIColor.white.set()
-                context.fill(CGRect(origin: .zero, size: renderSize))
+        guard maxWidth > 0, totalHeight > 0 else {
+            throw PdfPluginError.invalidArguments("Resulting image size is invalid")
+        }
+
+        let finalSize = CGSize(width: maxWidth, height: totalHeight)
+        let outputURL = URL(fileURLWithPath: outputPath)
+        let parentDir = outputURL.deletingLastPathComponent()
+        if !FileManager.default.fileExists(atPath: parentDir.path) {
+            try FileManager.default.createDirectory(at: parentDir, withIntermediateDirectories: true)
+        }
+
+        try autoreleasepool {
+            let rendererFormat = UIGraphicsImageRendererFormat()
+            rendererFormat.scale = 1.0
+            rendererFormat.opaque = true
+            let renderer = UIGraphicsImageRenderer(size: finalSize, format: rendererFormat)
+
+            let drawActions: (UIGraphicsImageRendererContext) -> Void = { context in
                 let cgContext = context.cgContext
-                cgContext.translateBy(x: 0.0, y: renderSize.height)
-                cgContext.scaleBy(x: 1, y: -1)
+                cgContext.setFillColor(UIColor.white.cgColor)
+                cgContext.fill(CGRect(origin: .zero, size: finalSize))
 
-                pdfPage.draw(with: .cropBox, to: cgContext)
+                var currentY: CGFloat = 0
+                for (i, pageIndex) in targetPages.enumerated() {
+                    autoreleasepool {
+                        guard let pdfPage = pdfDocument.page(at: pageIndex) else { return }
+                        let size = pageSizes[i]
+                        cgContext.saveGState()
+                        cgContext.translateBy(x: 0.0, y: currentY + size.height)
+                        cgContext.scaleBy(x: resolvedConfig.scale, y: -resolvedConfig.scale)
+                        pdfPage.draw(with: .cropBox, to: cgContext)
+                        cgContext.restoreGState()
+                        currentY += size.height
+                    }
+                }
             }
-            images.append(image)
-        }
-        guard let mergedImage = mergeVertically(images: images) else {
-            throw PdfToImageError.imageDrawFailed
-        }
-        let data = mergedImage.jpegData(compressionQuality: config.normalizedQuality)
-        guard let data = data else {
-            throw PdfToImageError.fileNotFound
-        }
-        let fileURL = URL(fileURLWithPath: outputPath)
-        try data.write(to: fileURL)
-        return fileURL.path
-    }
 
-    private static func mergeVertically(images: [UIImage]) -> UIImage? {
-        var maxWidth: CGFloat = .zero
-        var maxHeight: CGFloat = .zero
-
-        for image in images {
-            maxHeight += image.size.height
-            if image.size.width > maxWidth {
-                maxWidth = image.size.width
+            let imageData: Data
+            switch resolvedConfig.imgFormat {
+            case .png:
+                imageData = renderer.pngData(actions: drawActions)
+            case .jpg:
+                imageData = renderer.jpegData(
+                    withCompressionQuality: resolvedConfig.normalizedQuality,
+                    actions: drawActions
+                )
             }
+
+            try imageData.write(to: outputURL, options: .atomic)
         }
 
-        let finalSize = CGSize(width: maxWidth, height: maxHeight)
-
-        UIGraphicsBeginImageContext(finalSize)
-        var runningHeight: CGFloat = .zero
-        for image in images {
-            image.draw(
-                in: CGRect(
-                    x: .zero, y: runningHeight, width: image.size.width, height: image.size.height))
-            runningHeight += image.size.height
-        }
-
-        let finalImage = UIGraphicsGetImageFromCurrentImageContext()
-        UIGraphicsEndImageContext()
-
-        return finalImage
+        return outputURL.path
     }
 }
