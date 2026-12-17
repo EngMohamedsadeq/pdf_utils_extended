@@ -173,7 +173,10 @@ class PdfUtilsExtendedPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
                 val filePath = call.argument<String>("filePath") ?: ""
                 val quality = call.argument<Int>("quality") ?: 80
                 val scale = call.argument<Double>("scale") ?: 1.0
-                executeInBackground(result) { getCompressedPDFPath(filePath, quality, scale, activity) }
+                val unEmbedFonts = call.argument<Boolean>("unEmbedFonts") ?: false
+                executeInBackground(result) {
+                    getCompressedPDFPath(filePath, quality, scale, activity, unEmbedFonts)
+                }
             }
             "encryptPdf" -> {
                 val filePath = call.argument<String>("filePath") ?: ""

@@ -13,16 +13,16 @@ class CompressionFeature extends StatefulWidget {
 
 class _CompressionFeatureState extends State<CompressionFeature> {
   Future<void> _compressPdf() async {
-    FilePickerResult? result = await FilePicker.platform.pickFiles(
+    final PlatformFile? pickedFile = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['pdf'],
     );
-    if (result == null || result.files.single.path == null) return;
+    if (pickedFile?.path == null) return;
 
     widget.onStatusChange('Compressing PDF (Standard)...');
     try {
       final file = await PdfUtils.compressPdf(
-        filePath: result.files.single.path!,
+        filePath: pickedFile!.path!,
         quality: 50,
         scale: 0.7,
       );

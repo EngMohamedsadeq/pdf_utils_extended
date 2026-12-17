@@ -13,16 +13,16 @@ class PdfProtectionFeature extends StatefulWidget {
 
 class _PdfProtectionFeatureState extends State<PdfProtectionFeature> {
   Future<void> _protectPdf() async {
-    FilePickerResult? result = await FilePicker.platform.pickFiles(
+    final PlatformFile? pickedFile = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['pdf'],
     );
-    if (result == null || result.files.single.path == null) return;
+    if (pickedFile?.path == null) return;
 
     widget.onStatusChange('Protecting PDF (Password: 1234)...');
     try {
       final file = await PdfUtils.encryptPdf(
-        filePath: result.files.single.path!,
+        filePath: pickedFile!.path!,
         userPassword: '1234',
         ownerPassword: '1234',
       );
@@ -36,16 +36,16 @@ class _PdfProtectionFeatureState extends State<PdfProtectionFeature> {
   }
 
   Future<void> _unlockPdf() async {
-    FilePickerResult? result = await FilePicker.platform.pickFiles(
+    final PlatformFile? pickedFile = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['pdf'],
     );
-    if (result == null || result.files.single.path == null) return;
+    if (pickedFile?.path == null) return;
 
     widget.onStatusChange('Unlocking PDF (Password: 1234)...');
     try {
       final file = await PdfUtils.decryptPdf(
-        result.files.single.path!,
+        pickedFile!.path!,
         password: '1234',
       );
       if (file != null) {

@@ -13,16 +13,16 @@ class SplitFeature extends StatefulWidget {
 
 class _SplitFeatureState extends State<SplitFeature> {
   Future<void> _splitPdf() async {
-    FilePickerResult? result = await FilePicker.platform.pickFiles(
+    final PlatformFile? pickedFile = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['pdf'],
     );
-    if (result == null || result.files.single.path == null) return;
+    if (pickedFile?.path == null) return;
 
     widget.onStatusChange('Splitting PDF (Each page as a file)...');
     try {
       final files = await PdfUtils.splitPdfByPageCount(
-        filePath: result.files.single.path!,
+        filePath: pickedFile!.path!,
         pageCount: 1,
       );
       widget.onStatusChange('Split complete. Generated ${files.length} files.');

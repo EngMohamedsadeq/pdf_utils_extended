@@ -12,11 +12,11 @@ class ViewerFeature extends StatefulWidget {
 
 class _ViewerFeatureState extends State<ViewerFeature> {
   Future<void> _openViewer() async {
-    FilePickerResult? result = await FilePicker.platform.pickFiles(
+    final PlatformFile? pickedFile = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['pdf'],
     );
-    if (result == null || result.files.single.path == null) return;
+    if (pickedFile?.path == null) return;
 
     if (!mounted) return;
     
@@ -24,8 +24,8 @@ class _ViewerFeatureState extends State<ViewerFeature> {
       context,
       MaterialPageRoute(
         builder: (context) => BipPdfViewer(
-          filePath: result.files.single.path!,
-          title: result.files.single.name,
+          filePath: pickedFile!.path!,
+          title: pickedFile.name,
           themeColor: Colors.deepPurple,
         ),
       ),

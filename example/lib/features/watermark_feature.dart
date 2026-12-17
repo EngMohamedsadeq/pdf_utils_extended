@@ -13,24 +13,24 @@ class WatermarkFeature extends StatefulWidget {
 
 class _WatermarkFeatureState extends State<WatermarkFeature> {
   Future<void> _watermarkPdf() async {
-    FilePickerResult? result = await FilePicker.platform.pickFiles(
+    final PlatformFile? pickedFile = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['pdf'],
     );
-    if (result == null || result.files.single.path == null) return;
+    if (pickedFile?.path == null) return;
 
     // Optional: Pick a logo
     widget.onStatusChange('Select an optional logo (Cancel for none)...');
-    FilePickerResult? logoResult = await FilePicker.platform.pickFiles(
+    final PlatformFile? logoFile = await FilePicker.pickFile(
       type: FileType.image,
     );
 
     widget.onStatusChange('Watermarking PDF...');
     try {
       final file = await PdfUtils.addWatermark(
-        filePath: result.files.single.path!,
+        filePath: pickedFile!.path!,
         text: '{image} BIP SCANNER',
-        imagePath: logoResult?.files.single.path,
+        imagePath: logoFile?.path,
         color: '#FF0000',
         backgroundColor: '#FFFFE0', // Light yellow background
         opacity: 0.2,

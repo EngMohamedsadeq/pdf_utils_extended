@@ -16,11 +16,11 @@ class _ThumbnailsFeatureState extends State<ThumbnailsFeature> {
   bool _isProcessing = false;
 
   Future<void> _generateThumbnails() async {
-    FilePickerResult? result = await FilePicker.platform.pickFiles(
+    final PlatformFile? pickedFile = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['pdf'],
     );
-    if (result == null || result.files.single.path == null) return;
+    if (pickedFile?.path == null) return;
 
     setState(() {
       _isProcessing = true;
@@ -30,7 +30,7 @@ class _ThumbnailsFeatureState extends State<ThumbnailsFeature> {
 
     try {
       final thumbs = await PdfUtils.getPdfThumbnails(
-        filePath: result.files.single.path!,
+        filePath: pickedFile!.path!,
         scale: 0.5,
         quality: 50,
       );

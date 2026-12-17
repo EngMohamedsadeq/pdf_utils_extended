@@ -13,14 +13,13 @@ class MergePdfFeature extends StatefulWidget {
 
 class _MergePdfFeatureState extends State<MergePdfFeature> {
   Future<void> _mergePdfs() async {
-    FilePickerResult? result = await FilePicker.platform.pickFiles(
+    final List<PlatformFile> pickedFiles = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['pdf'],
-      allowMultiple: true,
     );
-    if (result == null || result.files.isEmpty) return;
+    if (pickedFiles.isEmpty) return;
 
-    final paths = result.files.map((e) => e.path!).toList();
+    final paths = pickedFiles.map((e) => e.path!).toList();
     widget.onStatusChange('Merging ${paths.length} PDFs...');
     try {
       final file = await PdfUtils.mergePdfs(paths);

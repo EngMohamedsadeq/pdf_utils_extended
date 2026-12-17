@@ -13,16 +13,16 @@ class PageManipulationFeature extends StatefulWidget {
 
 class _PageManipulationFeatureState extends State<PageManipulationFeature> {
   Future<void> _rotateFirstPage() async {
-    FilePickerResult? result = await FilePicker.platform.pickFiles(
+    final PlatformFile? pickedFile = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['pdf'],
     );
-    if (result == null || result.files.single.path == null) return;
+    if (pickedFile?.path == null) return;
 
     widget.onStatusChange('Rotating first page by 90°...');
     try {
       final file = await PdfUtils.manipulatePages(
-        filePath: result.files.single.path!,
+        filePath: pickedFile!.path!,
         rotate: {1: 90},
       );
       if (file != null) {
@@ -35,16 +35,16 @@ class _PageManipulationFeatureState extends State<PageManipulationFeature> {
   }
 
   Future<void> _deleteSecondPage() async {
-     FilePickerResult? result = await FilePicker.platform.pickFiles(
+    final PlatformFile? pickedFile = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['pdf'],
     );
-    if (result == null || result.files.single.path == null) return;
+    if (pickedFile?.path == null) return;
 
     widget.onStatusChange('Deleting second page...');
     try {
       final file = await PdfUtils.manipulatePages(
-        filePath: result.files.single.path!,
+        filePath: pickedFile!.path!,
         delete: [2],
       );
       if (file != null) {
@@ -57,16 +57,16 @@ class _PageManipulationFeatureState extends State<PageManipulationFeature> {
   }
 
   Future<void> _reorderPages() async {
-    FilePickerResult? result = await FilePicker.platform.pickFiles(
+    final PlatformFile? pickedFile = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['pdf'],
     );
-    if (result == null || result.files.single.path == null) return;
+    if (pickedFile?.path == null) return;
 
     widget.onStatusChange('Swapping first two pages...');
     try {
       final file = await PdfUtils.manipulatePages(
-        filePath: result.files.single.path!,
+        filePath: pickedFile!.path!,
         // This will swap the first two pages and keep them as the only pages
         // To keep all pages in a real app, you'd get the full page count first
         reorder: [2, 1], 
@@ -81,24 +81,24 @@ class _PageManipulationFeatureState extends State<PageManipulationFeature> {
   }
 
   Future<void> _insertPage() async {
-    FilePickerResult? sourceResult = await FilePicker.platform.pickFiles(
+    final PlatformFile? sourceFile = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['pdf'],
     );
-    if (sourceResult == null || sourceResult.files.single.path == null) return;
+    if (sourceFile?.path == null) return;
 
     // Pick an image or PDF to insert
-    FilePickerResult? insertResult = await FilePicker.platform.pickFiles(
+    final PlatformFile? insertFile = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
     );
-    if (insertResult == null || insertResult.files.single.path == null) return;
+    if (insertFile?.path == null) return;
 
     widget.onStatusChange('Inserting page after first page...');
     try {
       final file = await PdfUtils.addPage(
-        filePath: sourceResult.files.single.path!,
-        insertPath: insertResult.files.single.path!,
+        filePath: sourceFile!.path!,
+        insertPath: insertFile!.path!,
         afterPage: 1, 
       );
       if (file != null) {
@@ -111,16 +111,16 @@ class _PageManipulationFeatureState extends State<PageManipulationFeature> {
   }
 
   Future<void> _resizePdfToA4() async {
-    FilePickerResult? result = await FilePicker.platform.pickFiles(
+    final PlatformFile? pickedFile = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['pdf'],
     );
-    if (result == null || result.files.single.path == null) return;
+    if (pickedFile?.path == null) return;
 
     widget.onStatusChange('Resizing to A4 (595x842)...');
     try {
       final file = await PdfUtils.resizePdf(
-        filePath: result.files.single.path!,
+        filePath: pickedFile!.path!,
         width: 595, // A4 width in points
         height: 842, // A4 height in points
       );
@@ -134,16 +134,16 @@ class _PageManipulationFeatureState extends State<PageManipulationFeature> {
   }
 
   Future<void> _removeBlankPages() async {
-    FilePickerResult? result = await FilePicker.platform.pickFiles(
+    final PlatformFile? pickedFile = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['pdf'],
     );
-    if (result == null || result.files.single.path == null) return;
+    if (pickedFile?.path == null) return;
 
     widget.onStatusChange('Detecting and removing blank pages...');
     try {
       final file = await PdfUtils.removeBlankPages(
-        filePath: result.files.single.path!,
+        filePath: pickedFile!.path!,
       );
       if (file != null) {
         widget.onStatusChange('Cleaned PDF: ${file.path}');
@@ -155,24 +155,24 @@ class _PageManipulationFeatureState extends State<PageManipulationFeature> {
   }
 
   Future<void> _addPageNumbers() async {
-    FilePickerResult? result = await FilePicker.platform.pickFiles(
+    final PlatformFile? pickedFile = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['pdf'],
     );
-    if (result == null || result.files.single.path == null) return;
+    if (pickedFile?.path == null) return;
 
     // Optional: Pick a logo
     widget.onStatusChange('Select an optional logo (Cancel for none)...');
-    FilePickerResult? logoResult = await FilePicker.platform.pickFiles(
+    final PlatformFile? logoFile = await FilePicker.pickFile(
       type: FileType.image,
     );
 
     widget.onStatusChange('Adding page numbers...');
     try {
       final file = await PdfUtils.addPageNumbers(
-        filePath: result.files.single.path!,
+        filePath: pickedFile!.path!,
         customText: '{image} Report - Page {n} of {total}',
-        imagePath: logoResult?.files.single.path,
+        imagePath: logoFile?.path,
         fontSize: 10,
         placement: PdfTextPlacement.bottomRight,
       );
@@ -186,16 +186,16 @@ class _PageManipulationFeatureState extends State<PageManipulationFeature> {
   }
 
   Future<void> _printPdf() async {
-    FilePickerResult? result = await FilePicker.platform.pickFiles(
+    final PlatformFile? pickedFile = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['pdf'],
     );
-    if (result == null || result.files.single.path == null) return;
+    if (pickedFile?.path == null) return;
 
     widget.onStatusChange('Opening system print dialog...');
     try {
       await PdfUtils.printPdf(
-        filePath: result.files.single.path!,
+        filePath: pickedFile!.path!,
         jobName: 'BipScanner_Document',
       );
       widget.onStatusChange('Print dialog finished.');

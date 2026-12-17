@@ -12,15 +12,15 @@ class TextExtractionFeature extends StatefulWidget {
 
 class _TextExtractionFeatureState extends State<TextExtractionFeature> {
   Future<void> _extractText() async {
-    FilePickerResult? result = await FilePicker.platform.pickFiles(
+    final PlatformFile? pickedFile = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['pdf'],
     );
-    if (result == null || result.files.single.path == null) return;
+    if (pickedFile?.path == null) return;
 
     widget.onStatusChange('Extracting metadata...');
     try {
-      final doc = await PDFDoc.fromPath(result.files.single.path!);
+      final doc = await PDFDoc.fromPath(pickedFile!.path!);
       final text = await doc.text;
       final info = doc.info;
 

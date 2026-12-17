@@ -12,15 +12,15 @@ class InfoFeature extends StatefulWidget {
 
 class _InfoFeatureState extends State<InfoFeature> {
   Future<void> _checkValidity() async {
-    FilePickerResult? result = await FilePicker.platform.pickFiles(
+    final PlatformFile? pickedFile = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['pdf'],
     );
-    if (result == null || result.files.single.path == null) return;
+    if (pickedFile?.path == null) return;
 
     widget.onStatusChange('Analyzing PDF...');
     try {
-      final validity = await PdfUtils.getValidity(result.files.single.path!);
+      final validity = await PdfUtils.getValidity(pickedFile!.path!);
       if (validity != null) {
         String msg = 'Is Valid: ${validity.isValid}\n'
             'Open Protected: ${validity.isOpenPasswordProtected}\n'
@@ -34,15 +34,15 @@ class _InfoFeatureState extends State<InfoFeature> {
   }
 
   Future<void> _getPageSizes() async {
-    FilePickerResult? result = await FilePicker.platform.pickFiles(
+    final PlatformFile? pickedFile = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['pdf'],
     );
-    if (result == null || result.files.single.path == null) return;
+    if (pickedFile?.path == null) return;
 
     widget.onStatusChange('Fetching page sizes...');
     try {
-      final sizes = await PdfUtils.getPagesSize(result.files.single.path!);
+      final sizes = await PdfUtils.getPagesSize(pickedFile!.path!);
       String msg = 'Found ${sizes.length} pages:';
       for (var size in sizes.take(5)) {
         msg += '\nPage ${size.pageNumber}: ${size.width.toInt()}x${size.height.toInt()}';

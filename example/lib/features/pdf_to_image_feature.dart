@@ -13,13 +13,13 @@ class PdfToImageFeature extends StatefulWidget {
 
 class _PdfToImageFeatureState extends State<PdfToImageFeature> {
   Future<void> _extractPdfToImages() async {
-    FilePickerResult? result = await FilePicker.platform.pickFiles(
+    final PlatformFile? pickedFile = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['pdf'],
     );
-    if (result == null || result.files.single.path == null) return;
+    if (pickedFile?.path == null) return;
 
-    final pdfPath = result.files.single.path!;
+    final pdfPath = pickedFile!.path!;
     final appDir = await getApplicationDocumentsDirectory();
     final outputDir = '${appDir.path}/extracted_${DateTime.now().millisecondsSinceEpoch}';
 
@@ -36,18 +36,18 @@ class _PdfToImageFeatureState extends State<PdfToImageFeature> {
   }
 
   Future<void> _convertToLongImage() async {
-    FilePickerResult? result = await FilePicker.platform.pickFiles(
+    final PlatformFile? pickedFile = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['pdf'],
     );
-    if (result == null || result.files.single.path == null) return;
+    if (pickedFile?.path == null) return;
 
     widget.onProgress('Generating long image...', previews: []);
     try {
       final appDir = await getTemporaryDirectory();
       final outputPath = '${appDir.path}/long_image_${DateTime.now().millisecondsSinceEpoch}.jpg';
       final file = await PdfUtils.pdfToLongImage(
-        pdfPath: result.files.single.path!,
+        pdfPath: pickedFile!.path!,
         outputPath: outputPath,
       );
       if (file != null) {
