@@ -22,7 +22,8 @@ class _InfoFeatureState extends State<InfoFeature> {
     try {
       final validity = await PdfUtils.getValidity(pickedFile!.path!);
       if (validity != null) {
-        String msg = 'Is Valid: ${validity.isValid}\n'
+        final msg = 'Is Valid: ${validity.isValid}\n'
+            'Owner Protected: ${validity.isOwnerPasswordProtected}\n'
             'Open Protected: ${validity.isOpenPasswordProtected}\n'
             'Printing Allowed: ${validity.isPrintingAllowed}\n'
             'Modifying Allowed: ${validity.isModifyContentsAllowed}';
@@ -44,7 +45,7 @@ class _InfoFeatureState extends State<InfoFeature> {
     try {
       final sizes = await PdfUtils.getPagesSize(pickedFile!.path!);
       String msg = 'Found ${sizes.length} pages:';
-      for (var size in sizes.take(5)) {
+      for (final size in sizes.take(5)) {
         msg += '\nPage ${size.pageNumber}: ${size.width.toInt()}x${size.height.toInt()}';
       }
       if (sizes.length > 5) msg += '\n... and ${sizes.length - 5} more.';
@@ -54,24 +55,54 @@ class _InfoFeatureState extends State<InfoFeature> {
     }
   }
 
+  Future<void> _getCountAndMetadata() async {
+    final PlatformFile? pickedFile = await FilePicker.pickFile(
+      type: FileType.custom,
+      allowedExtensions: ['pdf'],
+    );
+    if (pickedFile?.path == null) return;
+
+    widget.onStatusChange('Reading page count & metadata...');
+    try {
+      final count = await PdfUtils.getPageCount(pickedFile!.path!);
+      final info = await PdfUtils.getDocInfo(pickedFile.path!);
+      widget.onStatusChange(
+        'Pages: $count\n'
+        'Title: ${info["title"] ?? "-"}\n'
+        'Author: ${info["author"] ?? "-"}\n'
+        'Producer: ${info["producer"] ?? "-"}',
+      );
+    } catch (e) {
+      widget.onStatusChange('Error getting doc info: $e');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
       children: [
         _buildFeatureCard(
           title: 'Check Validity & Security',
-          description: 'Analyze PDF structure and security settings.',
+          description: 'Analyze PDF structure and security permissions.',
           icon: Icons.security,
           onPressed: _checkValidity,
           color: Colors.indigo.shade50,
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         _buildFeatureCard(
           title: 'Get Page Sizes',
           description: 'Retrieve dimensions of all pages in the PDF.',
           icon: Icons.photo_size_select_actual,
           onPressed: _getPageSizes,
           color: Colors.teal.shade50,
+        ),
+        const SizedBox(height: 10),
+        _buildFeatureCard(
+          title: 'Page Count & Metadata',
+          description: 'Read total page count, title, author, and producer.',
+          icon: Icons.info_outline_rounded,
+          onPressed: _getCountAndMetadata,
+          color: Colors.blueGrey.shade50,
         ),
       ],
     );

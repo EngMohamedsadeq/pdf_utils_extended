@@ -1,48 +1,38 @@
 # Text Extraction
 
-`pdf_utils_extended` provides powerful text extraction from PDF documents using the robust PDFBox engine.
+`pdf_utils_extended` provides native text and metadata extraction using **PDFBox** on Android and **PDFKit** on iOS.
 
 ![Text Extraction](screenshots/extract_text.png)
 *Figure: Extracting text from specific pages or full documents.*
-The `pdf_utils_extended` plugin provides a powerful `PDFDoc` class for extracting text and metadata from PDF documents.
 
-## PDFDoc
+## Using `PDFDoc`
 
-The `PDFDoc` class allows you to easily extract the full text of a document, text from specific pages, and important document information.
+The `PDFDoc` class extracts full document text, single-page text (1-indexed), and document metadata.
 
 ### Full Text Extraction
-
-Extracting the full text of a PDF is simple and efficient.
 
 ```dart
 import 'package:pdf_utils_extended/pdf_utils_extended.dart';
 
-void extractFullText() async {
+Future<void> extractFullText() async {
   final doc = await PDFDoc.fromPath('/path/to/my_doc.pdf');
   final text = await doc.text;
   print('Extracted Text:\n$text');
 }
 ```
 
-### Page Based Extraction
-
-Extract text from a specific page or a range of pages.
+### Single-Page Extraction & Convenience Helpers
 
 ```dart
-// Extract from specific page
-String pageText = await doc.pageAt(1).text;
+// Via PDFDoc (1-based page index)
+final String pageText = await doc.pageAt(1).text;
 
-// Extract from a range
-String rangeText = await PdfUtils.getRangeText(
-  '/path/to/my_doc.pdf',
-  start: 1,
-  end: 5,
-);
+// Or directly via PdfUtils helpers
+final String fullText = await PdfUtils.getFullText('/path/to/my_doc.pdf');
+final String firstPageText = await PdfUtils.getPageText('/path/to/my_doc.pdf', 1);
 ```
 
 ### Metadata Retrieval
-
-Retrieve important document metadata like author, title, creation date, and more.
 
 ```dart
 final info = doc.info;
@@ -53,8 +43,6 @@ print('Keywords: ${info.keywords}');
 ```
 
 ### Encrypted PDFs
-
-Extracting text from protected documents is also supported.
 
 ```dart
 final doc = await PDFDoc.fromPath(

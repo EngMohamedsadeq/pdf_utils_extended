@@ -12,14 +12,14 @@ class SplitFeature extends StatefulWidget {
 }
 
 class _SplitFeatureState extends State<SplitFeature> {
-  Future<void> _splitPdf() async {
+  Future<void> _splitPdfByCount() async {
     final PlatformFile? pickedFile = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['pdf'],
     );
     if (pickedFile?.path == null) return;
 
-    widget.onStatusChange('Splitting PDF (Each page as a file)...');
+    widget.onStatusChange('Splitting PDF (1 page per file)...');
     try {
       final files = await PdfUtils.splitPdfByPageCount(
         filePath: pickedFile!.path!,
@@ -34,14 +34,48 @@ class _SplitFeatureState extends State<SplitFeature> {
     }
   }
 
+  Future<void> _splitPdfByNumbers() async {
+    final PlatformFile? pickedFile = await FilePicker.pickFile(
+      type: FileType.custom,
+      allowedExtensions: ['pdf'],
+    );
+    if (pickedFile?.path == null) return;
+
+    widget.onStatusChange('Splitting PDF at page 2...');
+    try {
+      final files = await PdfUtils.splitPdfByPageNumbers(
+        filePath: pickedFile!.path!,
+        pageNumbers: [2],
+      );
+      widget.onStatusChange('Split by page numbers complete. Generated ${files.length} files.');
+      if (files.isNotEmpty) {
+        await OpenFilex.open(files.first.path);
+      }
+    } catch (e) {
+      widget.onStatusChange('Error splitting PDF by page numbers: $e');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return _buildFeatureCard(
-      title: 'Split PDF',
-      description: 'Divide a large PDF into multiple documents.',
-      icon: Icons.unfold_less,
-      onPressed: _splitPdf,
-      color: Colors.cyan.shade50,
+    return Column(
+      children: [
+        _buildFeatureCard(
+          title: 'Split PDF by Page Count',
+          description: 'Divide a PDF into chunks of 1 page per file.',
+          icon: Icons.unfold_less,
+          onPressed: _splitPdfByCount,
+          color: Colors.cyan.shade50,
+        ),
+        const SizedBox(height: 10),
+        _buildFeatureCard(
+          title: 'Split PDF by Page Numbers',
+          description: 'Split a PDF at specific 1-based page indices (e.g. page 2).',
+          icon: Icons.content_cut_rounded,
+          onPressed: _splitPdfByNumbers,
+          color: Colors.lightBlue.shade50,
+        ),
+      ],
     );
   }
 

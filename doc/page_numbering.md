@@ -6,6 +6,7 @@
 *Figure: Adding dynamic page numbers with the {n} and {total} tags.*
 
 ## Dynamic Tags
+- `{n}`: Current page number (1-indexed).
 - `{total}`: Total pages in the document.
 - `{image}`: Inline image placeholder (requires `imagePath`).
 

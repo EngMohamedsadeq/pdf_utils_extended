@@ -38,10 +38,15 @@ void encrypt() async {
     filePath: '/path/to/my_doc.pdf',
     userPassword: 'open-password',
     ownerPassword: 'admin-password',
-    allowPrinting: false,      // Prevent printing
-    allowModifyContents: false, // Prevent page modifications
-    allowCopy: false,          // Prevent text extraction
-    useAes128: true,           // Use high-security AES encryption
+    allowPrinting: false,           // Prevent printing
+    allowModifyContents: false,     // Prevent page modifications (Android)
+    allowCopy: false,               // Prevent text extraction
+    allowModifyAnnotations: false,  // Prevent annotation edits (Android)
+    allowFillIn: false,             // Prevent form filling (Android)
+    allowScreenReaders: true,       // Accessibility extraction (Android)
+    allowAssembly: false,           // Prevent page assembly (Android)
+    allowDegradedPrinting: false,   // Prevent degraded printing (Android)
+    useAes128: true,                // Use 128-bit AES encryption
   );
   
   if (encrypted != null) {
@@ -49,6 +54,8 @@ void encrypt() async {
   }
 }
 ```
+
+> **Platform Note (iOS):** iOS CoreGraphics natively enforces `allowPrinting`, `allowCopy`, and 128-bit encryption. Granular permissions (`allowModifyContents`, `allowModifyAnnotations`, `allowFillIn`, `allowScreenReaders`, `allowAssembly`, `allowDegradedPrinting`) are enforced on Android via PDFBox. Both platforms always write to a new temporary file without modifying the original.
 
 ## Decryption
 Unlock protected PDFs with the correct password.

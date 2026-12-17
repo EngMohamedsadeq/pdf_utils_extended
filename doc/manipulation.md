@@ -62,7 +62,7 @@ final indexed = await PdfUtils.addPage(
 ```
 
 ## Smart Blank Page Removal
-Remove effectively empty pages from a PDF. A page is considered blank if it contains **no text** and **no graphics/images**.
+Remove effectively empty pages from a PDF. A page is kept if it contains **text**, **images/forms (`XObjects`)**, **annotations**, or **vector drawings/shadings**.
 
 ```dart
 final cleaned = await PdfUtils.removeBlankPages(
@@ -74,7 +74,7 @@ final cleaned = await PdfUtils.removeBlankPages(
 ![PDF Printing](screenshots/print.png)
 *Figure: Native system print dialog launched from the app.*
 
-Launch the system's standard print dialog. Supports virtual printing (Save as PDF) and physical printers.
+Launch the system's standard print dialog on **Android** (`PrintManager`) and **iOS** (`UIPrintInteractionController`). Supports virtual printing (Save as PDF) and physical printers.
 
 ```dart
 await PdfUtils.printPdf(
