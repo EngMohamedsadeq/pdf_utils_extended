@@ -28,8 +28,11 @@ class PdfReader extends StatefulWidget {
 }
 
 class _PdfReaderState extends State<PdfReader> {
-  late PdfControllerPinch _activeController;
+  PdfControllerPinch? _pinchController;
+  PdfController? _fallbackController;
   late bool _ownsController;
+
+  bool get _useFallback => widget.controller == null && Platform.isWindows;
 
   @override
   void initState() {
@@ -39,14 +42,31 @@ class _PdfReaderState extends State<PdfReader> {
 
   void _initController() {
     if (widget.controller != null) {
-      _activeController = widget.controller!;
+      _pinchController = widget.controller!;
+      _fallbackController = null;
       _ownsController = false;
+    } else if (_useFallback) {
+      _pinchController = null;
+      _fallbackController = PdfController(
+        document: PdfDocument.openFile(widget.pdfPath),
+      );
+      _ownsController = true;
     } else {
-      _activeController = PdfControllerPinch(
+      _fallbackController = null;
+      _pinchController = PdfControllerPinch(
         document: PdfDocument.openFile(widget.pdfPath),
       );
       _ownsController = true;
     }
+  }
+
+  void _disposeOwnedController() {
+    if (_ownsController) {
+      _pinchController?.dispose();
+      _fallbackController?.dispose();
+    }
+    _pinchController = null;
+    _fallbackController = null;
   }
 
   @override
@@ -56,25 +76,30 @@ class _PdfReaderState extends State<PdfReader> {
     final pathChanged = widget.pdfPath != oldWidget.pdfPath;
 
     if (controllerChanged || (widget.controller == null && pathChanged)) {
-      if (_ownsController) {
-        _activeController.dispose();
-      }
+      _disposeOwnedController();
       _initController();
     }
   }
 
   @override
   void dispose() {
-    if (_ownsController) {
-      _activeController.dispose();
-    }
+    _disposeOwnedController();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_fallbackController != null) {
+      return PdfView(
+        controller: _fallbackController!,
+        scrollDirection: widget.scrollDirection,
+        onPageChanged: widget.onPageChanged,
+        onDocumentLoaded: widget.onDocumentLoaded,
+        onDocumentError: widget.onDocumentError,
+      );
+    }
     return PdfViewPinch(
-      controller: _activeController,
+      controller: _pinchController!,
       scrollDirection: widget.scrollDirection,
       onPageChanged: widget.onPageChanged,
       onDocumentLoaded: widget.onDocumentLoaded,
@@ -105,7 +130,8 @@ class BipPdfViewer extends StatefulWidget {
 }
 
 class _BipPdfViewerState extends State<BipPdfViewer> {
-  late PdfControllerPinch _controller;
+  PdfControllerPinch? _pinchController;
+  PdfController? _fallbackController;
   int _actualPage = 1;
   int _allPagesCount = 1;
   Object? _loadError;
@@ -113,32 +139,51 @@ class _BipPdfViewerState extends State<BipPdfViewer> {
   Map<int, File>? _cachedThumbnails;
   Directory? _thumbnailTempDir;
 
+  bool get _useFallback => Platform.isWindows;
+
   @override
   void initState() {
     super.initState();
-    _controller = PdfControllerPinch(
-      document: PdfDocument.openFile(widget.filePath),
-    );
+    _initController();
+  }
+
+  void _initController() {
+    if (_useFallback) {
+      _fallbackController = PdfController(
+        document: PdfDocument.openFile(widget.filePath),
+      );
+      _pinchController = null;
+    } else {
+      _pinchController = PdfControllerPinch(
+        document: PdfDocument.openFile(widget.filePath),
+      );
+      _fallbackController = null;
+    }
+  }
+
+  void _disposeController() {
+    _pinchController?.dispose();
+    _fallbackController?.dispose();
+    _pinchController = null;
+    _fallbackController = null;
   }
 
   @override
   void didUpdateWidget(covariant BipPdfViewer oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.filePath != oldWidget.filePath) {
-      _controller.dispose();
+      _disposeController();
       _cleanupThumbnails();
       _actualPage = 1;
       _allPagesCount = 1;
       _loadError = null;
-      _controller = PdfControllerPinch(
-        document: PdfDocument.openFile(widget.filePath),
-      );
+      _initController();
     }
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _disposeController();
     _cleanupThumbnails();
     super.dispose();
   }
@@ -205,11 +250,19 @@ class _BipPdfViewerState extends State<BipPdfViewer> {
         primaryColor: primaryColor,
         loadThumbnails: _getOrLoadThumbnails,
         onPageSelect: (page) {
-          _controller.animateToPage(
-            pageNumber: page,
-            duration: const Duration(milliseconds: 300),
-            curve: Curves.easeInOut,
-          );
+          if (_fallbackController != null) {
+            _fallbackController!.animateToPage(
+              page,
+              duration: const Duration(milliseconds: 300),
+              curve: Curves.easeInOut,
+            );
+          } else {
+            _pinchController?.animateToPage(
+              pageNumber: page,
+              duration: const Duration(milliseconds: 300),
+              curve: Curves.easeInOut,
+            );
+          }
           Navigator.pop(sheetContext);
         },
       ),
@@ -268,9 +321,28 @@ class _BipPdfViewerState extends State<BipPdfViewer> {
                 ),
               ),
             )
+          else if (_fallbackController != null)
+            PdfView(
+              controller: _fallbackController!,
+              onDocumentLoaded: (document) {
+                if (!mounted) return;
+                setState(() {
+                  _allPagesCount = document.pagesCount > 0 ? document.pagesCount : 1;
+                  _loadError = null;
+                });
+              },
+              onDocumentError: (error) {
+                if (!mounted) return;
+                setState(() => _loadError = error);
+              },
+              onPageChanged: (page) {
+                if (!mounted) return;
+                setState(() => _actualPage = page);
+              },
+            )
           else
             PdfViewPinch(
-              controller: _controller,
+              controller: _pinchController!,
               onDocumentLoaded: (document) {
                 if (!mounted) return;
                 setState(() {
@@ -295,7 +367,32 @@ class _BipPdfViewerState extends State<BipPdfViewer> {
               child: _CompactControls(
                 currentPage: _actualPage,
                 totalPages: _allPagesCount,
-                controller: _controller,
+                onPrevious: () {
+                  if (_fallbackController != null) {
+                    _fallbackController!.previousPage(
+                      duration: const Duration(milliseconds: 300),
+                      curve: Curves.ease,
+                    );
+                  } else {
+                    _pinchController?.previousPage(
+                      duration: const Duration(milliseconds: 300),
+                      curve: Curves.ease,
+                    );
+                  }
+                },
+                onNext: () {
+                  if (_fallbackController != null) {
+                    _fallbackController!.nextPage(
+                      duration: const Duration(milliseconds: 300),
+                      curve: Curves.ease,
+                    );
+                  } else {
+                    _pinchController?.nextPage(
+                      duration: const Duration(milliseconds: 300),
+                      curve: Curves.ease,
+                    );
+                  }
+                },
                 primaryColor: primaryColor,
               ),
             ),
@@ -308,13 +405,15 @@ class _BipPdfViewerState extends State<BipPdfViewer> {
 class _CompactControls extends StatelessWidget {
   final int currentPage;
   final int totalPages;
-  final PdfControllerPinch controller;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
   final Color primaryColor;
 
   const _CompactControls({
     required this.currentPage,
     required this.totalPages,
-    required this.controller,
+    required this.onPrevious,
+    required this.onNext,
     required this.primaryColor,
   });
 
@@ -346,12 +445,7 @@ class _CompactControls extends StatelessWidget {
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(),
                 icon: const Icon(Icons.chevron_left, color: Colors.white, size: 30),
-                onPressed: currentPage > 1
-                    ? () => controller.previousPage(
-                          duration: const Duration(milliseconds: 300),
-                          curve: Curves.ease,
-                        )
-                    : null,
+                onPressed: currentPage > 1 ? onPrevious : null,
               ),
               const SizedBox(width: 8),
               Container(
@@ -374,12 +468,7 @@ class _CompactControls extends StatelessWidget {
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(),
                 icon: const Icon(Icons.chevron_right, color: Colors.white, size: 30),
-                onPressed: currentPage < totalPages
-                    ? () => controller.nextPage(
-                          duration: const Duration(milliseconds: 300),
-                          curve: Curves.ease,
-                        )
-                    : null,
+                onPressed: currentPage < totalPages ? onNext : null,
               ),
             ],
           ),
