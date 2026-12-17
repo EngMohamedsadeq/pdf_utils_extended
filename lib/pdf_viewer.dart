@@ -1,4 +1,5 @@
 import 'dart:io';
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:pdfx/pdfx.dart';
 import 'pdf_utils_extended.dart';
@@ -147,12 +148,16 @@ class _BipPdfViewerState extends State<BipPdfViewer> {
     _cachedThumbnails = null;
     _thumbnailTempDir = null;
     if (dir != null) {
-      dir.exists().then((exists) {
-        if (exists) {
-          return dir.delete(recursive: true);
-        }
-      }).catchError((_) {});
+      _deleteDirectoryQuietly(dir);
     }
+  }
+
+  Future<void> _deleteDirectoryQuietly(Directory dir) async {
+    try {
+      if (await dir.exists()) {
+        await dir.delete(recursive: true);
+      }
+    } catch (_) {}
   }
 
   Future<Map<int, File>> _getOrLoadThumbnails() async {

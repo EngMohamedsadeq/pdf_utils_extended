@@ -76,8 +76,11 @@ class PdfUtilsExtendedPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
                             "length" to doc.numberOfPages,
                             "info" to hashMapOf(
                                 "author" to (info?.author ?: ""),
+                                "creationDate" to (info?.creationDate?.timeInMillis?.toString() ?: ""),
+                                "modificationDate" to (info?.modificationDate?.timeInMillis?.toString() ?: ""),
                                 "creator" to (info?.creator ?: ""),
                                 "producer" to (info?.producer ?: ""),
+                                "keywords" to (info?.keywords ?: ""),
                                 "title" to (info?.title ?: ""),
                                 "subject" to (info?.subject ?: "")
                             )

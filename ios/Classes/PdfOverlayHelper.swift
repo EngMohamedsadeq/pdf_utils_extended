@@ -83,7 +83,7 @@ enum PdfOverlayHelper {
         let totalWidth = prefixWidth + scaledImageWidth + suffixWidth
 
         let outURL = PdfUtilsHelpers.createTempPdfURL(prefix: "watermarked_")
-        try streamDocumentWithOverlay(sourceDoc: sourceDoc, outURL: outURL) { idx, ctx, box in
+        try streamDocumentWithOverlay(sourceDoc: sourceDoc, outURL: outURL) { _, ctx, box in
             let width = box.width
             let height = box.height
             let margin: CGFloat = 50.0
@@ -166,7 +166,7 @@ enum PdfOverlayHelper {
         ]
 
         let outURL = PdfUtilsHelpers.createTempPdfURL(prefix: "numbered_")
-        try streamDocumentWithOverlay(sourceDoc: sourceDoc, outURL: outURL) { idx, ctx, box in
+        try streamDocumentWithOverlay(sourceDoc: sourceDoc, outURL: outURL) { _, ctx, box in
             let pageNumber = idx + 1
             guard targetSet == nil || targetSet!.contains(pageNumber) else { return }
 
@@ -376,6 +376,7 @@ enum PdfOverlayHelper {
 
     private static func hasVectorPaintOperators(cgPage: CGPDFPage) -> Bool {
         guard let table = CGPDFOperatorTableCreate() else { return false }
+        defer { CGPDFOperatorTableRelease(table) }
         let paintOps = ["S", "s", "f", "F", "f*", "B", "B*", "b", "b*", "Do", "sh", "BI"]
         for op in paintOps {
             CGPDFOperatorTableSetCallback(table, op, pdfPaintCallback)
