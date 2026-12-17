@@ -1,6 +1,6 @@
 package com.rashbip.pdf_utils_extended
 
-import android.app.Activity
+import android.content.Context
 import android.graphics.Bitmap
 import com.tom_roush.pdfbox.cos.COSDictionary
 import com.tom_roush.pdfbox.cos.COSName
@@ -51,7 +51,7 @@ suspend fun getCompressedPDFPath(
     path: String,
     quality: Int,
     scale: Double,
-    context: Activity,
+    context: Context,
     unEmbedFonts: Boolean = false,
 ): String? {
     return withContext(Dispatchers.IO) {

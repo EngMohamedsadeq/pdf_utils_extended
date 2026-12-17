@@ -1,54 +1,82 @@
 package com.rashbip.pdf_utils_extended
 
 import android.app.Activity
+import android.content.Context
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.MethodChannel.MethodCallHandler
-import kotlinx.coroutines.*
-import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class PdfUtilsExtendedPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
     private lateinit var channel: MethodChannel
+    private var applicationContext: Context? = null
     private var activity: Activity? = null
-    private val coroutineScope = CoroutineScope(Dispatchers.Main + Job())
+    private var coroutineScope: CoroutineScope? = null
 
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
+        applicationContext = flutterPluginBinding.applicationContext
+        coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         channel = MethodChannel(flutterPluginBinding.binaryMessenger, "pdf_utils_extended")
         channel.setMethodCallHandler(this)
         PDFBoxResourceLoader.init(flutterPluginBinding.applicationContext)
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
-        val activity = this.activity ?: return result.error("NO_ACTIVITY", "Activity is null", null)
-        
+        if (call.method == "printPdf") {
+            val currentActivity = this.activity
+                ?: return result.error("NO_ACTIVITY", "Activity is null", null)
+            val filePath = call.argument<String>("filePath") ?: ""
+            val jobName = call.argument<String>("jobName") ?: "PDF Print Job"
+            try {
+                printPdfFile(filePath, jobName, currentActivity)
+                result.success(null)
+            } catch (e: Exception) {
+                result.error("PDF_ERROR", e.message, e.stackTraceToString())
+            }
+            return
+        }
+
+        val appContext = this.applicationContext
+            ?: return result.error("NO_CONTEXT", "Application context is null", null)
+
         when (call.method) {
             "getPageCount" -> {
                 val filePath = call.argument<String>("filePath") ?: ""
                 val password = call.argument<String>("password") ?: ""
-                executeInBackground(result) { 
-                    PDDocument.load(File(filePath), password).use { it.numberOfPages }
+                executeInBackground(result) {
+                    val file = requireExistingFile(filePath)
+                    PDDocument.load(file, password, createPdfMemoryUsageSetting(appContext)).use {
+                        it.numberOfPages
+                    }
                 }
             }
             "initDoc", "getDocInfo" -> {
                 val filePath = call.argument<String>("filePath") ?: call.argument<String>("path") ?: ""
                 val password = call.argument<String>("password") ?: ""
                 executeInBackground(result) {
-                    PDDocument.load(File(filePath), password).use { doc ->
+                    val file = requireExistingFile(filePath)
+                    PDDocument.load(file, password, createPdfMemoryUsageSetting(appContext)).use { doc ->
                         val info = doc.documentInformation
                         hashMapOf(
                             "length" to doc.numberOfPages,
                             "info" to hashMapOf(
-                                "author" to (info.author ?: ""),
-                                "creator" to (info.creator ?: ""),
-                                "producer" to (info.producer ?: ""),
-                                "title" to (info.title ?: ""),
-                                "subject" to (info.subject ?: "")
+                                "author" to (info?.author ?: ""),
+                                "creator" to (info?.creator ?: ""),
+                                "producer" to (info?.producer ?: ""),
+                                "title" to (info?.title ?: ""),
+                                "subject" to (info?.subject ?: "")
                             )
                         )
                     }
@@ -59,25 +87,41 @@ class PdfUtilsExtendedPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
                 val pageNumber = call.argument<Int>("pageNumber") ?: call.argument<Int>("number") ?: 1
                 val password = call.argument<String>("password") ?: ""
                 executeInBackground(result) {
-                    PDDocument.load(File(filePath), password).use { doc ->
-                        val stripper = PDFTextStripper()
-                        stripper.startPage = pageNumber
-                        stripper.endPage = pageNumber
+                    val file = requireExistingFile(filePath)
+                    PDDocument.load(file, password, createPdfMemoryUsageSetting(appContext)).use { doc ->
+                        if (pageNumber !in 1..doc.numberOfPages) {
+                            throw IllegalArgumentException(
+                                "Page number $pageNumber is out of range (1..${doc.numberOfPages})"
+                            )
+                        }
+                        val stripper = PDFTextStripper().apply {
+                            startPage = pageNumber
+                            endPage = pageNumber
+                        }
                         stripper.getText(doc)
                     }
                 }
             }
             "getDocText", "extractFullText" -> {
                 val filePath = call.argument<String>("filePath") ?: call.argument<String>("path") ?: ""
-                val pageNumbers = call.argument<List<Int>>("pageNumbers") ?: call.argument<List<Int>>("missingPagesNumbers") ?: listOf()
+                val pageNumbers = call.argument<List<Int>>("pageNumbers")
+                    ?: call.argument<List<Int>>("missingPagesNumbers")
+                    ?: emptyList()
                 val password = call.argument<String>("password") ?: ""
                 executeInBackground(result) {
-                    PDDocument.load(File(filePath), password).use { doc ->
+                    val file = requireExistingFile(filePath)
+                    PDDocument.load(file, password, createPdfMemoryUsageSetting(appContext)).use { doc ->
+                        val totalPages = doc.numberOfPages
                         val stripper = PDFTextStripper()
                         if (pageNumbers.isEmpty()) {
                             listOf(stripper.getText(doc))
                         } else {
                             pageNumbers.map { pageNum ->
+                                if (pageNum !in 1..totalPages) {
+                                    throw IllegalArgumentException(
+                                        "Page number $pageNum is out of range (1..$totalPages)"
+                                    )
+                                }
                                 stripper.startPage = pageNum
                                 stripper.endPage = pageNum
                                 stripper.getText(doc)
@@ -87,29 +131,29 @@ class PdfUtilsExtendedPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
                 }
             }
             "nativeImagesToPdf" -> {
-                val imagesPath = call.argument<List<String>>("imagesPath") ?: listOf()
+                val imagesPath = call.argument<List<String>>("imagesPath") ?: emptyList()
                 val createSingle = call.argument<Boolean>("createSingle") ?: true
-                executeInBackground(result) { getPdfsFromImages(imagesPath, createSingle, activity) }
+                executeInBackground(result) { getPdfsFromImages(imagesPath, createSingle, appContext) }
             }
             "mergePdfs" -> {
-                val filesPath = call.argument<List<String>>("filesPath") ?: listOf()
-                executeInBackground(result) { getMergedPDFPath(filesPath, activity) }
+                val filesPath = call.argument<List<String>>("filesPath") ?: emptyList()
+                executeInBackground(result) { getMergedPDFPath(filesPath, appContext) }
             }
             "splitPdfByPageCount" -> {
                 val filePath = call.argument<String>("filePath") ?: ""
                 val pageCount = call.argument<Int>("pageCount") ?: 1
-                executeInBackground(result) { getSplitPDFPathsByPageCount(filePath, pageCount, activity) }
+                executeInBackground(result) { getSplitPDFPathsByPageCount(filePath, pageCount, appContext) }
             }
             "splitPdfByPageNumbers" -> {
                 val filePath = call.argument<String>("filePath") ?: ""
-                val pageNumbers = call.argument<List<Int>>("pageNumbers") ?: listOf()
-                executeInBackground(result) { getSplitPDFPathsByPageNumbers(filePath, pageNumbers, activity) }
+                val pageNumbers = call.argument<List<Int>>("pageNumbers") ?: emptyList()
+                executeInBackground(result) { getSplitPDFPathsByPageNumbers(filePath, pageNumbers, appContext) }
             }
             "addPage" -> {
                 val filePath = call.argument<String>("filePath") ?: ""
                 val insertPath = call.argument<String>("insertPath") ?: ""
                 val index = call.argument<Int>("index") ?: 0
-                executeInBackground(result) { insertPageToPdf(filePath, insertPath, index, activity) }
+                executeInBackground(result) { insertPageToPdf(filePath, insertPath, index, appContext) }
             }
             "addPageNumbers" -> {
                 val filePath = call.argument<String>("filePath") ?: ""
@@ -117,15 +161,13 @@ class PdfUtilsExtendedPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
                 val imagePath = call.argument<String>("imagePath")
                 val fontSize = call.argument<Double>("fontSize") ?: 12.0
                 val placementStr = call.argument<String>("placement") ?: "BOTTOM_CENTER"
-                val placement = runCatching<TextPlacement> { TextPlacement.valueOf(placementStr) }.getOrDefault(TextPlacement.BOTTOM_CENTER)
+                val placement = runCatching<TextPlacement> {
+                    TextPlacement.valueOf(placementStr)
+                }.getOrDefault(TextPlacement.BOTTOM_CENTER)
                 val pages = call.argument<List<Int>>("pages")
-                executeInBackground(result) { addPageNumbersToPdf(filePath, customText, imagePath, fontSize.toFloat(), placement, pages, activity) }
-            }
-            "printPdf" -> {
-                val filePath = call.argument<String>("filePath") ?: ""
-                val jobName = call.argument<String>("jobName") ?: "PDF Print Job"
-                printPdfFile(filePath, jobName, activity)
-                result.success(null)
+                executeInBackground(result) {
+                    addPageNumbersToPdf(filePath, customText, imagePath, fontSize.toFloat(), placement, pages, appContext)
+                }
             }
             "addWatermark" -> {
                 val filePath = call.argument<String>("filePath") ?: ""
@@ -136,38 +178,44 @@ class PdfUtilsExtendedPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
                 val backgroundColor = call.argument<String>("backgroundColor")
                 val opacity = call.argument<Double>("opacity") ?: 0.5
                 val placementStr = call.argument<String>("placement") ?: "CENTER"
-                val placement = runCatching<WatermarkPlacement> { WatermarkPlacement.valueOf(placementStr) }.getOrDefault(WatermarkPlacement.CENTER)
+                val placement = runCatching<WatermarkPlacement> {
+                    WatermarkPlacement.valueOf(placementStr)
+                }.getOrDefault(WatermarkPlacement.CENTER)
                 val x = call.argument<Double>("x")
                 val y = call.argument<Double>("y")
-                
+
                 executeInBackground(result) {
                     getWatermarkedPDFPath(
-                        filePath, text, imagePath, fontSize.toFloat(), 
+                        filePath, text, imagePath, fontSize.toFloat(),
                         color, backgroundColor, opacity.toFloat(),
-                        placement, x?.toFloat(), y?.toFloat(), activity
+                        placement, x?.toFloat(), y?.toFloat(), appContext
                     )
                 }
             }
             "removeBlankPages" -> {
                 val filePath = call.argument<String>("filePath") ?: ""
-                executeInBackground(result) { removeBlankPagesFromPdf(filePath, activity) }
+                executeInBackground(result) { removeBlankPagesFromPdf(filePath, appContext) }
             }
             "resizePdf" -> {
                 val filePath = call.argument<String>("filePath") ?: ""
                 val width = call.argument<Double>("width") ?: 595.0
                 val height = call.argument<Double>("height") ?: 842.0
                 val pages = call.argument<List<Int>>("pages")
-                executeInBackground(result) { resizePdfPages(filePath, width.toFloat(), height.toFloat(), pages, activity) }
+                executeInBackground(result) {
+                    resizePdfPages(filePath, width.toFloat(), height.toFloat(), pages, appContext)
+                }
             }
             "handlePageManipulation" -> {
                 val filePath = call.argument<String>("filePath") ?: ""
                 val reorder = call.argument<List<Int>>("reorder") ?: emptyList()
                 val delete = call.argument<List<Int>>("delete") ?: emptyList()
                 val rotate = call.argument<List<Map<String, Int>>>("rotate") ?: emptyList()
-                val rotateList = rotate.map { 
+                val rotateList = rotate.map {
                     PageRotationInfo(it["pageNumber"] ?: 0, it["rotationAngle"] ?: 0)
                 }
-                executeInBackground(result) { getPDFPageRotatorDeleterReorder(filePath, reorder, delete, rotateList, activity) }
+                executeInBackground(result) {
+                    getPDFPageRotatorDeleterReorder(filePath, reorder, delete, rotateList, appContext)
+                }
             }
             "compressPdf" -> {
                 val filePath = call.argument<String>("filePath") ?: ""
@@ -175,7 +223,7 @@ class PdfUtilsExtendedPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
                 val scale = call.argument<Double>("scale") ?: 1.0
                 val unEmbedFonts = call.argument<Boolean>("unEmbedFonts") ?: false
                 executeInBackground(result) {
-                    getCompressedPDFPath(filePath, quality, scale, activity, unEmbedFonts)
+                    getCompressedPDFPath(filePath, quality, scale, appContext, unEmbedFonts)
                 }
             }
             "encryptPdf" -> {
@@ -183,26 +231,37 @@ class PdfUtilsExtendedPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
                 val userPassword = call.argument<String>("userPassword") ?: ""
                 val ownerPassword = call.argument<String>("ownerPassword") ?: ""
                 val perms = call.argument<Map<String, Boolean>>("permissions") ?: emptyMap()
-                executeInBackground(result) { 
-                    getPdfEncrypted(filePath, ownerPassword, userPassword, 
-                        perms["allowPrinting"] ?: true, 
-                        perms["allowModifyContents"] ?: true, 
-                        perms["allowCopy"] ?: true, activity) 
+                executeInBackground(result) {
+                    getPdfEncrypted(
+                        path = filePath,
+                        owner = ownerPassword,
+                        user = userPassword,
+                        allowPrinting = perms["allowPrinting"] ?: true,
+                        allowModifyContents = perms["allowModifyContents"] ?: true,
+                        allowCopy = perms["allowCopy"] ?: true,
+                        context = appContext,
+                        allowModifyAnnotations = perms["allowModifyAnnotations"] ?: true,
+                        allowFillIn = perms["allowFillIn"] ?: true,
+                        allowScreenReaders = perms["allowScreenReaders"] ?: true,
+                        allowAssembly = perms["allowAssembly"] ?: true,
+                        allowDegradedPrinting = perms["allowDegradedPrinting"] ?: true,
+                        useAes128 = perms["aes128"] ?: true,
+                    )
                 }
             }
             "decryptPdf" -> {
                 val filePath = call.argument<String>("filePath") ?: ""
                 val password = call.argument<String>("password") ?: ""
-                executeInBackground(result) { getPdfDecrypted(filePath, password, activity) }
+                executeInBackground(result) { getPdfDecrypted(filePath, password, appContext) }
             }
             "getValidityAndProtection" -> {
                 val filePath = call.argument<String>("filePath") ?: ""
                 val password = call.argument<String>("password") ?: ""
-                executeInBackground(result) { getPdfValidityAndProtection(filePath, password, activity) }
+                executeInBackground(result) { getPdfValidityAndProtection(filePath, password, appContext) }
             }
             "getPagesSize" -> {
                 val filePath = call.argument<String>("filePath") ?: ""
-                executeInBackground(result) { getPDFPagesSize(filePath, activity) }
+                executeInBackground(result) { getPDFPagesSize(filePath, appContext) }
             }
             "pdfToImages" -> {
                 val pdfPath = call.argument<String>("inputPath") ?: ""
@@ -225,24 +284,44 @@ class PdfUtilsExtendedPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
     }
 
     private fun executeInBackground(result: MethodChannel.Result, block: suspend () -> Any?) {
-        coroutineScope.launch {
+        val scope = coroutineScope
+        if (scope == null) {
+            result.error("DETACHED", "Plugin is not attached to Flutter engine", null)
+            return
+        }
+        scope.launch {
             try {
-                val data = block()
-                withContext(Dispatchers.Main) { result.success(data) }
+                val data = withContext(Dispatchers.IO) { block() }
+                result.success(data)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    result.error("PDF_ERROR", e.message, e.stackTraceToString())
-                }
+                result.error("PDF_ERROR", e.message, e.stackTraceToString())
             }
         }
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
+        coroutineScope?.cancel()
+        coroutineScope = null
+        applicationContext = null
+        activity = null
     }
 
-    override fun onAttachedToActivity(binding: ActivityPluginBinding) { activity = binding.activity }
-    override fun onDetachedFromActivityForConfigChanges() { activity = null }
-    override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) { activity = binding.activity }
-    override fun onDetachedFromActivity() { activity = null }
+    override fun onAttachedToActivity(binding: ActivityPluginBinding) {
+        activity = binding.activity
+    }
+
+    override fun onDetachedFromActivityForConfigChanges() {
+        activity = null
+    }
+
+    override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) {
+        activity = binding.activity
+    }
+
+    override fun onDetachedFromActivity() {
+        activity = null
+    }
 }

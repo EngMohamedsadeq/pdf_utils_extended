@@ -1,16 +1,14 @@
 package com.rashbip.pdf_utils_extended
 
-import android.app.Activity
-import android.graphics.BitmapFactory
+import android.content.Context
 import android.graphics.Color
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
-import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
-import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState
 import com.tom_roush.pdfbox.util.Matrix
-import kotlinx.coroutines.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 enum class WatermarkPlacement {
@@ -31,120 +29,131 @@ suspend fun getWatermarkedPDFPath(
     placement: WatermarkPlacement,
     customX: Float?,
     customY: Float?,
-    context: Activity
+    context: Context
 ): String? {
     return withContext(Dispatchers.IO) {
-        PDDocument.load(File(path)).use { doc ->
-            val font = PDType1Font.HELVETICA_BOLD
-            
-            // Hex to RGB
-            val textColor = Color.parseColor(colorHex)
-            val r = Color.red(textColor) / 255f
-            val g = Color.green(textColor) / 255f
-            val b = Color.blue(textColor) / 255f
-            
-            val bgColor = backgroundColorHex?.let { Color.parseColor(it) }
-            val br = bgColor?.let { Color.red(it) / 255f }
-            val bg = bgColor?.let { Color.green(it) / 255f }
-            val bb = bgColor?.let { Color.blue(it) / 255f }
+        val sourceFile = requireExistingFile(path)
+        val out = createTempPdfFile("watermarked_", context)
+        val safeFontSize = fontSize.coerceAtLeast(1f)
+        val safeOpacity = opacity.coerceIn(0f, 1f)
 
-            // Image decoding
-            val imageFile = imagePath?.let { File(it) }?.takeIf { it.exists() }
-            val imageWidthOrig: Float
-            val imageHeightOrig: Float
-            if (imageFile != null && text.contains("{image}")) {
-                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(imagePath, opts)
-                imageWidthOrig = opts.outWidth.toFloat()
-                imageHeightOrig = opts.outHeight.toFloat()
-            } else {
-                imageWidthOrig = 0f
-                imageHeightOrig = 0f
-            }
+        try {
+            PDDocument.load(sourceFile, createPdfMemoryUsageSetting(context)).use { doc ->
+                val font = PDType1Font.HELVETICA_BOLD
 
-            doc.pages.forEach { page ->
-                val width = page.mediaBox.width
-                val height = page.mediaBox.height
-                
-                val parts = if (text.contains("{image}")) {
-                    val split = text.split("{image}")
-                    split.getOrNull(0) to split.getOrNull(1)
+                val textColor = runCatching { Color.parseColor(colorHex) }.getOrDefault(Color.BLACK)
+                val r = Color.red(textColor) / 255f
+                val g = Color.green(textColor) / 255f
+                val b = Color.blue(textColor) / 255f
+
+                val bgColor = backgroundColorHex?.takeIf { it.isNotBlank() }?.let {
+                    runCatching { Color.parseColor(it) }.getOrNull()
+                }
+                val br = bgColor?.let { Color.red(it) / 255f }
+                val bg = bgColor?.let { Color.green(it) / 255f }
+                val bb = bgColor?.let { Color.blue(it) / 255f }
+
+                val imageFile = imagePath?.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() && it.isFile }
+                val hasImageToken = text.contains("{image}")
+                val shouldDrawImage = imageFile != null && (hasImageToken || text.isBlank())
+
+                // Decode and embed watermark image once for the entire document.
+                val pdImage = if (shouldDrawImage && imageFile != null) {
+                    createImageXObjectFromFile(doc, imageFile)
                 } else {
-                    text to null
+                    null
                 }
-                
-                val prefix = parts.first ?: ""
-                val suffix = parts.second ?: ""
-                
-                val prefixWidth = font.getStringWidth(prefix) / 1000 * fontSize
-                val suffixWidth = if (suffix != null) font.getStringWidth(suffix) / 1000 * fontSize else 0f
-                val scaledImageWidth = if (imageHeightOrig > 0) imageWidthOrig * (fontSize / imageHeightOrig) else 0f
-                val totalWidth = prefixWidth + scaledImageWidth + suffixWidth
-                
-                val margin = 50f
-                var (x, y) = when (placement) {
-                    WatermarkPlacement.TOP_LEFT -> margin to (height - margin - fontSize)
-                    WatermarkPlacement.TOP_CENTER -> (width - totalWidth) / 2 to (height - margin - fontSize)
-                    WatermarkPlacement.TOP_RIGHT -> (width - totalWidth - margin) to (height - margin - fontSize)
-                    WatermarkPlacement.CENTER_LEFT -> margin to (height - fontSize) / 2
-                    WatermarkPlacement.CENTER -> (width - totalWidth) / 2 to (height - fontSize) / 2
-                    WatermarkPlacement.CENTER_RIGHT -> (width - totalWidth - margin) to (height - fontSize) / 2
-                    WatermarkPlacement.BOTTOM_LEFT -> margin to margin
-                    WatermarkPlacement.BOTTOM_CENTER -> (width - totalWidth) / 2 to margin
-                    WatermarkPlacement.BOTTOM_RIGHT -> (width - totalWidth - margin) to margin
-                    WatermarkPlacement.CUSTOM -> (customX ?: 0f) to (customY ?: 0f)
+                val scaledImageWidth = if (pdImage != null && pdImage.height > 0) {
+                    pdImage.width.toFloat() * (safeFontSize / pdImage.height.toFloat())
+                } else {
+                    0f
                 }
 
-                PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
-                    // Set Opacity
-                    val graphicsState = PDExtendedGraphicsState()
-                    graphicsState.nonStrokingAlphaConstant = opacity
-                    graphicsState.strokingAlphaConstant = opacity
-                    cs.setGraphicsStateParameters(graphicsState)
-                    
-                    // Background
-                    if (br != null && bg != null && bb != null) {
-                        cs.setNonStrokingColor(br, bg, bb)
-                        cs.addRect(x - 5f, y - 5f, totalWidth + 10f, fontSize + 10f)
-                        cs.fill()
+                val sanitizedText = text.replace("\r", " ").replace("\n", " ")
+                val (prefix, suffix) = if (hasImageToken) {
+                    val split = sanitizedText.split("{image}", limit = 2)
+                    (split.getOrNull(0) ?: "") to (split.getOrNull(1) ?: "")
+                } else {
+                    sanitizedText to ""
+                }
+
+                val prefixWidth = if (prefix.isNotEmpty()) safeStringWidth(font, prefix, safeFontSize) else 0f
+                val suffixWidth = if (suffix.isNotEmpty()) safeStringWidth(font, suffix, safeFontSize) else 0f
+                val totalWidth = prefixWidth + scaledImageWidth + suffixWidth
+
+                val graphicsState = PDExtendedGraphicsState().apply {
+                    nonStrokingAlphaConstant = safeOpacity
+                    strokingAlphaConstant = safeOpacity
+                }
+
+                for (page in doc.pages) {
+                    val box = page.cropBox ?: page.mediaBox
+                    val originX = box.lowerLeftX
+                    val originY = box.lowerLeftY
+                    val width = box.width
+                    val height = box.height
+
+                    val margin = 50f
+                    val (relX, relY) = when (placement) {
+                        WatermarkPlacement.TOP_LEFT -> margin to (height - margin - safeFontSize)
+                        WatermarkPlacement.TOP_CENTER -> (width - totalWidth) / 2f to (height - margin - safeFontSize)
+                        WatermarkPlacement.TOP_RIGHT -> (width - totalWidth - margin) to (height - margin - safeFontSize)
+                        WatermarkPlacement.CENTER_LEFT -> margin to (height - safeFontSize) / 2f
+                        WatermarkPlacement.CENTER -> (width - totalWidth) / 2f to (height - safeFontSize) / 2f
+                        WatermarkPlacement.CENTER_RIGHT -> (width - totalWidth - margin) to (height - safeFontSize) / 2f
+                        WatermarkPlacement.BOTTOM_LEFT -> margin to margin
+                        WatermarkPlacement.BOTTOM_CENTER -> (width - totalWidth) / 2f to margin
+                        WatermarkPlacement.BOTTOM_RIGHT -> (width - totalWidth - margin) to margin
+                        WatermarkPlacement.CUSTOM -> (customX ?: 0f) to (customY ?: 0f)
                     }
-                    
-                    cs.setNonStrokingColor(r, g, b)
-                    
-                    // Prefix
-                    if (prefix.isNotEmpty()) {
-                        cs.beginText()
-                        cs.setFont(font, fontSize)
-                        cs.setTextMatrix(Matrix.getTranslateInstance(x, y))
-                        cs.showText(prefix)
-                        cs.endText()
-                    }
-                    
-                    // Image
-                    if (imageFile != null && scaledImageWidth > 0) {
-                        val bitmap = BitmapFactory.decodeFile(imagePath)
-                        val pdImage = if (imagePath!!.lowercase().endsWith(".jpg") || imagePath.lowercase().endsWith(".jpeg")) {
-                            JPEGFactory.createFromImage(doc, bitmap)
-                        } else {
-                            LosslessFactory.createFromImage(doc, bitmap)
+                    val x = originX + relX
+                    val y = originY + relY
+
+                    PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
+                        cs.setGraphicsStateParameters(graphicsState)
+
+                        if (br != null && bg != null && bb != null && totalWidth > 0f) {
+                            cs.setNonStrokingColor(br, bg, bb)
+                            cs.addRect(x - 5f, y - 5f, totalWidth + 10f, safeFontSize + 10f)
+                            cs.fill()
                         }
-                        cs.drawImage(pdImage, x + prefixWidth, y, scaledImageWidth, fontSize)
-                    }
-                    
-                    // Suffix
-                    if (suffix != null && suffix.isNotEmpty()) {
-                        cs.beginText()
-                        cs.setFont(font, fontSize)
-                        cs.setTextMatrix(Matrix.getTranslateInstance(x + prefixWidth + scaledImageWidth, y))
-                        cs.showText(suffix)
-                        cs.endText()
+
+                        cs.setNonStrokingColor(r, g, b)
+
+                        if (prefix.isNotEmpty()) {
+                            cs.beginText()
+                            cs.setFont(font, safeFontSize)
+                            cs.setTextMatrix(Matrix.getTranslateInstance(x, y))
+                            cs.showText(prefix)
+                            cs.endText()
+                        }
+
+                        if (pdImage != null && scaledImageWidth > 0f) {
+                            cs.drawImage(pdImage, x + prefixWidth, y, scaledImageWidth, safeFontSize)
+                        }
+
+                        if (suffix.isNotEmpty()) {
+                            cs.beginText()
+                            cs.setFont(font, safeFontSize)
+                            cs.setTextMatrix(Matrix.getTranslateInstance(x + prefixWidth + scaledImageWidth, y))
+                            cs.showText(suffix)
+                            cs.endText()
+                        }
                     }
                 }
+
+                doc.save(out)
             }
-            
-            val out = File.createTempFile("watermarked_", ".pdf")
-            doc.save(out)
             out.absolutePath
+        } catch (e: Exception) {
+            if (out.exists()) {
+                out.delete()
+            }
+            throw e
         }
     }
+}
+
+private fun safeStringWidth(font: PDType1Font, text: String, fontSize: Float): Float {
+    return runCatching { font.getStringWidth(text) / 1000f * fontSize }.getOrDefault(0f)
 }

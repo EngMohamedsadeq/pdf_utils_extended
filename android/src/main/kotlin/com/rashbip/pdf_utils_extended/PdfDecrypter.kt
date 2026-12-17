@@ -1,17 +1,30 @@
 package com.rashbip.pdf_utils_extended
 
-import android.app.Activity
+import android.content.Context
 import com.tom_roush.pdfbox.pdmodel.PDDocument
-import kotlinx.coroutines.*
-import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-suspend fun getPdfDecrypted(path: String, password: String, context: Activity): String? {
+suspend fun getPdfDecrypted(
+    path: String,
+    password: String,
+    context: Context
+): String? {
     return withContext(Dispatchers.IO) {
-        PDDocument.load(File(path), password).use { doc ->
-            doc.isAllSecurityToBeRemoved = true
-            val out = File.createTempFile("decrypted_", ".pdf")
-            doc.save(out)
+        val sourceFile = requireExistingFile(path)
+        val out = createTempPdfFile("decrypted_", context)
+
+        try {
+            PDDocument.load(sourceFile, password, createPdfMemoryUsageSetting(context)).use { doc ->
+                doc.isAllSecurityToBeRemoved = true
+                doc.save(out)
+            }
             out.absolutePath
+        } catch (e: Exception) {
+            if (out.exists()) {
+                out.delete()
+            }
+            throw e
         }
     }
 }
