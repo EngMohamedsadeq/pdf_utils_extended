@@ -17,6 +17,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 class PdfUtilsExtendedPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
@@ -24,6 +26,7 @@ class PdfUtilsExtendedPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
     private var applicationContext: Context? = null
     private var activity: Activity? = null
     private var coroutineScope: CoroutineScope? = null
+    private val concurrencyLimit = Semaphore(permits = 2)
 
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
         applicationContext = flutterPluginBinding.applicationContext
@@ -291,7 +294,9 @@ class PdfUtilsExtendedPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
         }
         scope.launch {
             try {
-                val data = withContext(Dispatchers.IO) { block() }
+                val data = concurrencyLimit.withPermit {
+                    withContext(Dispatchers.IO) { block() }
+                }
                 result.success(data)
             } catch (e: CancellationException) {
                 throw e

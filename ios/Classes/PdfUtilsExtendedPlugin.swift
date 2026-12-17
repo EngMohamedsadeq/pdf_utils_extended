@@ -10,6 +10,7 @@ public class PdfUtilsExtendedPlugin: NSObject, FlutterPlugin {
         qos: .userInitiated,
         attributes: .concurrent
     )
+    private let concurrencyLimit = DispatchSemaphore(value: 2)
 
     public static func register(with registrar: FlutterPluginRegistrar) {
         let channel = FlutterMethodChannel(
@@ -329,8 +330,10 @@ public class PdfUtilsExtendedPlugin: NSObject, FlutterPlugin {
         block: @escaping () throws -> Any?
     ) {
         workerQueue.async {
+            self.concurrencyLimit.wait()
+            defer { self.concurrencyLimit.signal() }
             do {
-                let value = try block()
+                let value = try autoreleasepool { try block() }
                 DispatchQueue.main.async {
                     result(value)
                 }

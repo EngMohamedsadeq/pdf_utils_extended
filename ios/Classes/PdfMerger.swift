@@ -16,11 +16,13 @@ class PdfMerger {
         let mergedPDF = PDFDocument()
         var pageIndex = 0
         for path in filesPath {
-            let doc = try PdfUtilsHelpers.openDocument(path: path)
-            for i in 0..<doc.pageCount {
-                guard let page = doc.page(at: i) else { continue }
-                mergedPDF.insert(page, at: pageIndex)
-                pageIndex += 1
+            try autoreleasepool {
+                let doc = try PdfUtilsHelpers.openDocument(path: path)
+                for i in 0..<doc.pageCount {
+                    guard let page = doc.page(at: i) else { continue }
+                    mergedPDF.insert(page, at: pageIndex)
+                    pageIndex += 1
+                }
             }
         }
 
@@ -198,26 +200,26 @@ class PdfMerger {
 
         let sourceDoc = try PdfUtilsHelpers.openDocument(path: filePath)
         let resizeSet = pagesIndex.map { Set($0) }
-        let resultDoc = PDFDocument()
+        let outURL = PdfUtilsHelpers.createTempPdfURL(prefix: "resized_")
+
+        // Stream directly to disk page-by-page to keep memory O(1) for large PDFs.
+        guard let consumer = CGDataConsumer(url: outURL as CFURL),
+              let ctx = CGContext(consumer: consumer, mediaBox: nil, nil)
+        else {
+            try? FileManager.default.removeItem(at: outURL)
+            throw PdfPluginError.pdfContextFailed
+        }
 
         for idx in 0..<sourceDoc.pageCount {
-            guard let sourcePage = sourceDoc.page(at: idx) else { continue }
-            let pageNumber = idx + 1
+            autoreleasepool {
+                guard let sourcePage = sourceDoc.page(at: idx), let cgPage = sourcePage.pageRef else {
+                    return
+                }
+                let pageNumber = idx + 1
 
-            if resizeSet == nil || resizeSet!.contains(pageNumber) {
-                let resizedPage = try autoreleasepool { () -> PDFPage in
-                    guard let cgPage = sourcePage.pageRef else {
-                        throw PdfPluginError.pdfContextFailed
-                    }
-                    let data = NSMutableData()
+                if resizeSet == nil || resizeSet!.contains(pageNumber) {
                     var mediaBox = CGRect(x: 0, y: 0, width: targetWidth, height: targetHeight)
-                    guard let consumer = CGDataConsumer(data: data as CFMutableData),
-                          let ctx = CGContext(consumer: consumer, mediaBox: &mediaBox, nil)
-                    else {
-                        throw PdfPluginError.pdfContextFailed
-                    }
-
-                    ctx.beginPDFPage(nil)
+                    ctx.beginPage(mediaBox: &mediaBox)
                     ctx.setFillColor(UIColor.white.cgColor)
                     ctx.fill(mediaBox)
 
@@ -243,26 +245,18 @@ class PdfMerger {
                         ctx.drawPDFPage(cgPage)
                         ctx.restoreGState()
                     }
-
-                    ctx.endPDFPage()
-                    ctx.closePDF()
-
-                    guard let tempDoc = PDFDocument(data: data as Data),
-                          let page = tempDoc.page(at: 0)
-                    else {
-                        throw PdfPluginError.pdfContextFailed
-                    }
-                    return page
+                    ctx.endPage()
+                } else {
+                    var mediaBox = sourcePage.bounds(for: .mediaBox)
+                    ctx.beginPage(mediaBox: &mediaBox)
+                    ctx.drawPDFPage(cgPage)
+                    ctx.endPage()
                 }
-                resultDoc.insert(resizedPage, at: resultDoc.pageCount)
-            } else if let copy = sourcePage.copy() as? PDFPage {
-                resultDoc.insert(copy, at: resultDoc.pageCount)
             }
         }
+        ctx.closePDF()
 
-        let outURL = PdfUtilsHelpers.createTempPdfURL(prefix: "resized_")
-        guard resultDoc.write(to: outURL) else {
-            try? FileManager.default.removeItem(at: outURL)
+        guard FileManager.default.fileExists(atPath: outURL.path) else {
             throw PdfPluginError.writeFailed(outURL.path)
         }
         return outURL.path

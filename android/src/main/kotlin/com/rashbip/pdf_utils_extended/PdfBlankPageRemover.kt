@@ -32,15 +32,14 @@ suspend fun removeBlankPagesFromPdf(
                     for (i in 0 until totalPages) {
                         val page = sourceDoc.getPage(i)
 
-                        // 1. Check for text
-                        stripper.startPage = i + 1
-                        stripper.endPage = i + 1
-                        val hasText = stripper.getText(sourceDoc).isNotBlank()
-
-                        // 2. Check for images/forms, annotations, or vector drawings
-                        val hasContent = hasText ||
+                        // Short-circuit cheap checks before expensive text/stream parsing.
+                        val hasContent = hasAnnotations(page) ||
                             hasXObjectGraphics(page) ||
-                            hasAnnotations(page) ||
+                            run {
+                                stripper.startPage = i + 1
+                                stripper.endPage = i + 1
+                                stripper.getText(sourceDoc).isNotBlank()
+                            } ||
                             hasVectorDrawings(page)
 
                         if (hasContent) {

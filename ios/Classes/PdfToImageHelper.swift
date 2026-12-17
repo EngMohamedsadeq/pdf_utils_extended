@@ -53,6 +53,8 @@ struct PdfToImagesConfig {
 }
 
 class PdfToImageHelper {
+    private static let maxLongImagePixels: Double = 40_000_000.0
+    private static let maxLongImageDimension: CGFloat = 16_384.0
 
     static func pdfToImages(
         inputPath: String,
@@ -74,55 +76,63 @@ class PdfToImageHelper {
 
         var imagesPath: [String] = []
         imagesPath.reserveCapacity(targetPages.count)
+        var createdURLs: [URL] = []
+        createdURLs.reserveCapacity(targetPages.count)
 
-        for index in targetPages {
-            try autoreleasepool {
-                guard let pdfPage = pdfDocument.page(at: index) else {
-                    throw PdfPluginError.invalidPageRange("Invalid page index: \(index)")
-                }
+        do {
+            for index in targetPages {
+                try autoreleasepool {
+                    guard let pdfPage = pdfDocument.page(at: index) else {
+                        throw PdfPluginError.invalidPageRange("Invalid page index: \(index)")
+                    }
 
-                let pageSize = PdfUtilsHelpers.effectivePageSize(for: pdfPage)
-                let renderSize = CGSize(
-                    width: max(1.0, (pageSize.width * resolvedConfig.scale).rounded()),
-                    height: max(1.0, (pageSize.height * resolvedConfig.scale).rounded())
-                )
-
-                let rendererFormat = UIGraphicsImageRendererFormat()
-                rendererFormat.scale = 1.0
-                rendererFormat.opaque = true
-                let renderer = UIGraphicsImageRenderer(size: renderSize, format: rendererFormat)
-
-                let drawActions: (UIGraphicsImageRendererContext) -> Void = { context in
-                    let cgContext = context.cgContext
-                    cgContext.setFillColor(UIColor.white.cgColor)
-                    cgContext.fill(CGRect(origin: .zero, size: renderSize))
-
-                    cgContext.translateBy(x: 0.0, y: renderSize.height)
-                    cgContext.scaleBy(x: resolvedConfig.scale, y: -resolvedConfig.scale)
-                    pdfPage.draw(with: .cropBox, to: cgContext)
-                }
-
-                let timestamp = Int(Date().timeIntervalSince1970 * 1000)
-                let fileName = "split_page_\(timestamp)_\(index + 1).\(resolvedConfig.imgFormat.fileExtension)"
-                let fileURL = outputURL.appendingPathComponent(fileName)
-
-                let imageData: Data
-                switch resolvedConfig.imgFormat {
-                case .png:
-                    imageData = renderer.pngData(actions: drawActions)
-                case .jpg:
-                    imageData = renderer.jpegData(
-                        withCompressionQuality: resolvedConfig.normalizedQuality,
-                        actions: drawActions
+                    let pageSize = PdfUtilsHelpers.effectivePageSize(for: pdfPage)
+                    let renderSize = CGSize(
+                        width: max(1.0, (pageSize.width * resolvedConfig.scale).rounded()),
+                        height: max(1.0, (pageSize.height * resolvedConfig.scale).rounded())
                     )
+
+                    let rendererFormat = UIGraphicsImageRendererFormat()
+                    rendererFormat.scale = 1.0
+                    rendererFormat.opaque = true
+                    rendererFormat.preferredRange = .standard
+                    let renderer = UIGraphicsImageRenderer(size: renderSize, format: rendererFormat)
+
+                    let drawActions: (UIGraphicsImageRendererContext) -> Void = { context in
+                        let cgContext = context.cgContext
+                        cgContext.setFillColor(UIColor.white.cgColor)
+                        cgContext.fill(CGRect(origin: .zero, size: renderSize))
+
+                        cgContext.translateBy(x: 0.0, y: renderSize.height)
+                        cgContext.scaleBy(x: resolvedConfig.scale, y: -resolvedConfig.scale)
+                        pdfPage.draw(with: .cropBox, to: cgContext)
+                    }
+
+                    let timestamp = Int(Date().timeIntervalSince1970 * 1000)
+                    let fileName = "split_page_\(timestamp)_\(index + 1).\(resolvedConfig.imgFormat.fileExtension)"
+                    let fileURL = outputURL.appendingPathComponent(fileName)
+
+                    let imageData: Data
+                    switch resolvedConfig.imgFormat {
+                    case .png:
+                        imageData = renderer.pngData(actions: drawActions)
+                    case .jpg:
+                        imageData = renderer.jpegData(
+                            withCompressionQuality: resolvedConfig.normalizedQuality,
+                            actions: drawActions
+                        )
+                    }
+
+                    try imageData.write(to: fileURL, options: .atomic)
+                    createdURLs.append(fileURL)
+                    imagesPath.append(fileURL.path)
                 }
-
-                try imageData.write(to: fileURL, options: .atomic)
-                imagesPath.append(fileURL.path)
             }
+            return imagesPath
+        } catch {
+            createdURLs.forEach { try? FileManager.default.removeItem(at: $0) }
+            throw error
         }
-
-        return imagesPath
     }
 
     static func pdfToLongImage(
@@ -140,27 +150,53 @@ class PdfToImageHelper {
             throw PdfPluginError.invalidPageRange("pageNumbers is invalid")
         }
 
-        var pageSizes: [CGSize] = []
-        pageSizes.reserveCapacity(targetPages.count)
-        var maxWidth: CGFloat = 0
-        var totalHeight: CGFloat = 0
+        var baseSizes: [CGSize] = []
+        baseSizes.reserveCapacity(targetPages.count)
+        var rawMaxWidth: CGFloat = 0
+        var rawTotalHeight: CGFloat = 0
 
         for index in targetPages {
             guard let pdfPage = pdfDocument.page(at: index) else {
                 throw PdfPluginError.invalidPageRange("Invalid page index: \(index)")
             }
             let pageSize = PdfUtilsHelpers.effectivePageSize(for: pdfPage)
+            baseSizes.append(pageSize)
+            rawMaxWidth = max(rawMaxWidth, pageSize.width)
+            rawTotalHeight += pageSize.height
+        }
+
+        guard rawMaxWidth > 0, rawTotalHeight > 0 else {
+            throw PdfPluginError.invalidArguments("Resulting image size is invalid")
+        }
+
+        // Compute safe effective scale so very large multi-page PDFs do not exceed iOS memory limits.
+        var effectiveScale = resolvedConfig.scale
+        let scaledMaxWidth = rawMaxWidth * effectiveScale
+        let scaledTotalHeight = rawTotalHeight * effectiveScale
+        if scaledMaxWidth > maxLongImageDimension {
+            effectiveScale = min(effectiveScale, maxLongImageDimension / rawMaxWidth)
+        }
+        if scaledTotalHeight > maxLongImageDimension {
+            effectiveScale = min(effectiveScale, maxLongImageDimension / rawTotalHeight)
+        }
+        let estimatedPixels = Double(rawMaxWidth * effectiveScale) * Double(rawTotalHeight * effectiveScale)
+        if estimatedPixels > maxLongImagePixels {
+            effectiveScale *= CGFloat((maxLongImagePixels / estimatedPixels).squareRoot())
+        }
+        effectiveScale = max(0.05, effectiveScale)
+
+        var pageSizes: [CGSize] = []
+        pageSizes.reserveCapacity(baseSizes.count)
+        var maxWidth: CGFloat = 0
+        var totalHeight: CGFloat = 0
+        for size in baseSizes {
             let renderSize = CGSize(
-                width: max(1.0, (pageSize.width * resolvedConfig.scale).rounded()),
-                height: max(1.0, (pageSize.height * resolvedConfig.scale).rounded())
+                width: max(1.0, (size.width * effectiveScale).rounded()),
+                height: max(1.0, (size.height * effectiveScale).rounded())
             )
             pageSizes.append(renderSize)
             maxWidth = max(maxWidth, renderSize.width)
             totalHeight += renderSize.height
-        }
-
-        guard maxWidth > 0, totalHeight > 0 else {
-            throw PdfPluginError.invalidArguments("Resulting image size is invalid")
         }
 
         let finalSize = CGSize(width: maxWidth, height: totalHeight)
@@ -174,6 +210,7 @@ class PdfToImageHelper {
             let rendererFormat = UIGraphicsImageRendererFormat()
             rendererFormat.scale = 1.0
             rendererFormat.opaque = true
+            rendererFormat.preferredRange = .standard
             let renderer = UIGraphicsImageRenderer(size: finalSize, format: rendererFormat)
 
             let drawActions: (UIGraphicsImageRendererContext) -> Void = { context in
@@ -188,7 +225,7 @@ class PdfToImageHelper {
                         let size = pageSizes[i]
                         cgContext.saveGState()
                         cgContext.translateBy(x: 0.0, y: currentY + size.height)
-                        cgContext.scaleBy(x: resolvedConfig.scale, y: -resolvedConfig.scale)
+                        cgContext.scaleBy(x: effectiveScale, y: -effectiveScale)
                         pdfPage.draw(with: .cropBox, to: cgContext)
                         cgContext.restoreGState()
                         currentY += size.height
