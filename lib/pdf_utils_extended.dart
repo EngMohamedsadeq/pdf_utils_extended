@@ -1,5 +1,7 @@
 import 'dart:io';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'pdf_doc.dart';
 
 export 'invoice_generator.dart';
@@ -19,7 +21,7 @@ class PdfValidity {
   final bool isPrintingAllowed;
   final bool isModifyContentsAllowed;
 
-  PdfValidity({
+  const PdfValidity({
     required this.isValid,
     required this.isOwnerPasswordProtected,
     required this.isOpenPasswordProtected,
@@ -28,18 +30,21 @@ class PdfValidity {
   });
 
   factory PdfValidity.fromList(List<dynamic> list) {
+    bool boolAt(int index) => index < list.length && list[index] == true;
     return PdfValidity(
-      isValid: list[0] as bool,
-      isOwnerPasswordProtected: list[1] as bool,
-      isOpenPasswordProtected: list[2] as bool,
-      isPrintingAllowed: list[3] as bool,
-      isModifyContentsAllowed: list[4] as bool,
+      isValid: boolAt(0),
+      isOwnerPasswordProtected: boolAt(1),
+      isOpenPasswordProtected: boolAt(2),
+      isPrintingAllowed: boolAt(3),
+      isModifyContentsAllowed: boolAt(4),
     );
   }
 
   @override
   String toString() {
-    return 'PdfValidity(isValid: $isValid, protected: $isOpenPasswordProtected, printing: $isPrintingAllowed)';
+    return 'PdfValidity(isValid: $isValid, ownerProtected: $isOwnerPasswordProtected, '
+        'openProtected: $isOpenPasswordProtected, printing: $isPrintingAllowed, '
+        'modify: $isModifyContentsAllowed)';
   }
 }
 
@@ -49,19 +54,25 @@ class PdfPageSize {
   final double width;
   final double height;
 
-  PdfPageSize({
+  const PdfPageSize({
     required this.pageNumber,
     required this.width,
     required this.height,
   });
 
   factory PdfPageSize.fromList(List<dynamic> list) {
+    if (list.length < 3) {
+      throw FormatException('Invalid page size entry: $list');
+    }
     return PdfPageSize(
-      pageNumber: (list[0] as double).toInt(),
-      width: list[1] as double,
-      height: list[2] as double,
+      pageNumber: (list[0] as num).toInt(),
+      width: (list[1] as num).toDouble(),
+      height: (list[2] as num).toDouble(),
     );
   }
+
+  @override
+  String toString() => 'PdfPageSize(page: $pageNumber, width: $width, height: $height)';
 }
 
 enum PdfTextPlacement {
@@ -86,20 +97,42 @@ enum PdfWatermarkPlacement {
   custom,
 }
 
-/// A utility class for advanced PDF operations. Version 3.2.0.
+/// A utility class for advanced PDF operations.
 class PdfUtils {
   static const MethodChannel _channel = MethodChannel('pdf_utils_extended');
+
+  static Future<T?> _invoke<T>(
+    String method, [
+    Map<String, dynamic>? arguments,
+  ]) async {
+    try {
+      return await _channel.invokeMethod<T>(method, arguments);
+    } on MissingPluginException {
+      throw UnsupportedError(
+        'PDF operation "$method" is not supported on this platform.',
+      );
+    } on PlatformException catch (e) {
+      final msg = e.message ?? '';
+      if (e.code == 'UNSUPPORTED' || msg.toLowerCase().contains('not supported')) {
+        throw UnsupportedError(msg.isNotEmpty ? msg : 'Operation "$method" is not supported.');
+      }
+      rethrow;
+    }
+  }
 
   /// Splits a PDF into multiple files, each having at most [pageCount] pages.
   static Future<List<File>> splitPdfByPageCount({
     required String filePath,
     int pageCount = 1,
   }) async {
-    final List<dynamic>? resultPaths = await _channel.invokeMethod('splitPdfByPageCount', {
-      'filePath': filePath,
-      'pageCount': pageCount,
-    });
-    return resultPaths?.map((path) => File(path as String)).toList() ?? [];
+    final List<dynamic>? resultPaths = await _invoke<List<dynamic>>(
+      'splitPdfByPageCount',
+      {
+        'filePath': filePath,
+        'pageCount': pageCount,
+      },
+    );
+    return resultPaths?.whereType<String>().map(File.new).toList() ?? [];
   }
 
   /// Splits a PDF at the specified [pageNumbers].
@@ -107,11 +140,14 @@ class PdfUtils {
     required String filePath,
     required List<int> pageNumbers,
   }) async {
-    final List<dynamic>? resultPaths = await _channel.invokeMethod('splitPdfByPageNumbers', {
-      'filePath': filePath,
-      'pageNumbers': pageNumbers,
-    });
-    return resultPaths?.map((path) => File(path as String)).toList() ?? [];
+    final List<dynamic>? resultPaths = await _invoke<List<dynamic>>(
+      'splitPdfByPageNumbers',
+      {
+        'filePath': filePath,
+        'pageNumbers': pageNumbers,
+      },
+    );
+    return resultPaths?.whereType<String>().map(File.new).toList() ?? [];
   }
 
   /// Manipulates pages of a PDF: reorder, delete, or rotate.
@@ -121,17 +157,22 @@ class PdfUtils {
     List<int> delete = const [],
     Map<int, int> rotate = const {},
   }) async {
-    final List<Map<String, int>> rotateList = rotate.entries.map((e) => {
-      'pageNumber': e.key,
-      'rotationAngle': e.value,
-    }).toList();
+    final List<Map<String, int>> rotateList = rotate.entries
+        .map((e) => {
+              'pageNumber': e.key,
+              'rotationAngle': e.value,
+            })
+        .toList();
 
-    final String? resultPath = await _channel.invokeMethod('handlePageManipulation', {
-      'filePath': filePath,
-      'reorder': reorder,
-      'delete': delete,
-      'rotate': rotateList,
-    });
+    final String? resultPath = await _invoke<String>(
+      'handlePageManipulation',
+      {
+        'filePath': filePath,
+        'reorder': reorder,
+        'delete': delete,
+        'rotate': rotateList,
+      },
+    );
     return resultPath != null ? File(resultPath) : null;
   }
 
@@ -142,12 +183,15 @@ class PdfUtils {
     double scale = 1.0,
     bool unEmbedFonts = false,
   }) async {
-    final String? resultPath = await _channel.invokeMethod('compressPdf', {
-      'filePath': filePath,
-      'quality': quality,
-      'scale': scale,
-      'unEmbedFonts': unEmbedFonts,
-    });
+    final String? resultPath = await _invoke<String>(
+      'compressPdf',
+      {
+        'filePath': filePath,
+        'quality': quality,
+        'scale': scale,
+        'unEmbedFonts': unEmbedFonts,
+      },
+    );
     return resultPath != null ? File(resultPath) : null;
   }
 
@@ -165,32 +209,38 @@ class PdfUtils {
     double? customX,
     double? customY,
   }) async {
-    final String placementStr = placement.toString().split('.').last.toUpperCase().replaceAllMapped(
-      RegExp(r'([A-Z])'), 
-      (match) => '_${match.group(1)}'
-    ).replaceAll(RegExp(r'^_'), '');
+    final String placementStr = _enumToUpperSnakeCase(placement.name);
 
-    final String? resultPath = await _channel.invokeMethod('addWatermark', {
-      'filePath': filePath,
-      'text': text,
-      'imagePath': imagePath,
-      'fontSize': fontSize,
-      'color': color,
-      'backgroundColor': backgroundColor,
-      'opacity': opacity,
-      'placement': placementStr,
-      'x': customX,
-      'y': customY,
-    });
+    final String? resultPath = await _invoke<String>(
+      'addWatermark',
+      {
+        'filePath': filePath,
+        'text': text,
+        'imagePath': imagePath,
+        'fontSize': fontSize,
+        'color': color,
+        'backgroundColor': backgroundColor,
+        'opacity': opacity,
+        'placement': placementStr,
+        'x': customX,
+        'y': customY,
+      },
+    );
     return resultPath != null ? File(resultPath) : null;
   }
 
   /// Gets validity and protection information about a PDF.
-  static Future<PdfValidity?> getValidity(String filePath, {String password = ""}) async {
-    final List<dynamic>? result = await _channel.invokeMethod('getValidityAndProtection', {
-      'filePath': filePath,
-      'password': password,
-    });
+  static Future<PdfValidity?> getValidity(
+    String filePath, {
+    String password = "",
+  }) async {
+    final List<dynamic>? result = await _invoke<List<dynamic>>(
+      'getValidityAndProtection',
+      {
+        'filePath': filePath,
+        'password': password,
+      },
+    );
     return result != null ? PdfValidity.fromList(result) : null;
   }
 
@@ -209,47 +259,66 @@ class PdfUtils {
     bool allowDegradedPrinting = true,
     bool useAes128 = true,
   }) async {
-    final String? resultPath = await _channel.invokeMethod('encryptPdf', {
-      'filePath': filePath,
-      'ownerPassword': ownerPassword,
-      'userPassword': userPassword,
-      'permissions': {
-        'allowPrinting': allowPrinting,
-        'allowModifyContents': allowModifyContents,
-        'allowCopy': allowCopy,
-        'allowModifyAnnotations': allowModifyAnnotations,
-        'allowFillIn': allowFillIn,
-        'allowScreenReaders': allowScreenReaders,
-        'allowAssembly': allowAssembly,
-        'allowDegradedPrinting': allowDegradedPrinting,
-        'aes128': useAes128,
-      }
-    });
+    final String? resultPath = await _invoke<String>(
+      'encryptPdf',
+      {
+        'filePath': filePath,
+        'ownerPassword': ownerPassword,
+        'userPassword': userPassword,
+        'permissions': {
+          'allowPrinting': allowPrinting,
+          'allowModifyContents': allowModifyContents,
+          'allowCopy': allowCopy,
+          'allowModifyAnnotations': allowModifyAnnotations,
+          'allowFillIn': allowFillIn,
+          'allowScreenReaders': allowScreenReaders,
+          'allowAssembly': allowAssembly,
+          'allowDegradedPrinting': allowDegradedPrinting,
+          'aes128': useAes128,
+        },
+      },
+    );
     return resultPath != null ? File(resultPath) : null;
   }
 
   /// Decrypts a PDF file.
-  static Future<File?> decryptPdf(String filePath, {String password = ""}) async {
-    final String? resultPath = await _channel.invokeMethod('decryptPdf', {
-      'filePath': filePath,
-      'password': password,
-    });
+  static Future<File?> decryptPdf(
+    String filePath, {
+    String password = "",
+  }) async {
+    final String? resultPath = await _invoke<String>(
+      'decryptPdf',
+      {
+        'filePath': filePath,
+        'password': password,
+      },
+    );
     return resultPath != null ? File(resultPath) : null;
   }
 
   /// Gets the sizes of all pages in a PDF.
   static Future<List<PdfPageSize>> getPagesSize(String filePath) async {
-    final List<dynamic>? result = await _channel.invokeMethod('getPagesSize', {
-      'filePath': filePath,
-    });
-    return result?.map((item) => PdfPageSize.fromList(item as List)).toList() ?? [];
+    final List<dynamic>? result = await _invoke<List<dynamic>>(
+      'getPagesSize',
+      {
+        'filePath': filePath,
+      },
+    );
+    return result
+            ?.whereType<List<dynamic>>()
+            .map(PdfPageSize.fromList)
+            .toList() ??
+        [];
   }
 
   /// Merges multiple PDFs into one using high-performance native implementation.
   static Future<File?> mergePdfs(List<String> filesPath) async {
-    final String? resultPath = await _channel.invokeMethod('mergePdfs', {
-      'filesPath': filesPath,
-    });
+    final String? resultPath = await _invoke<String>(
+      'mergePdfs',
+      {
+        'filesPath': filesPath,
+      },
+    );
     return resultPath != null ? File(resultPath) : null;
   }
 
@@ -258,11 +327,14 @@ class PdfUtils {
     required List<String> imagesPath,
     bool createSinglePdf = true,
   }) async {
-    final List<dynamic>? resultPaths = await _channel.invokeMethod('nativeImagesToPdf', {
-      'imagesPath': imagesPath,
-      'createSingle': createSinglePdf,
-    });
-    return resultPaths?.map((path) => File(path as String)).toList() ?? [];
+    final List<dynamic>? resultPaths = await _invoke<List<dynamic>>(
+      'nativeImagesToPdf',
+      {
+        'imagesPath': imagesPath,
+        'createSingle': createSinglePdf,
+      },
+    );
+    return resultPaths?.whereType<String>().map(File.new).toList() ?? [];
   }
 
   /// Converts a PDF to a series of images.
@@ -279,23 +351,26 @@ class PdfUtils {
     if (!await dir.exists()) {
       await dir.create(recursive: true);
     }
-    final List<dynamic>? imagePaths = await _channel.invokeMethod('pdfToImages', {
-      'inputPath': pdfPath,
-      'outputDirectory': outputDirectory,
-      'config': {
-        'imgFormat': imgFormat,
-        'quality': quality,
-        'scale': scale,
-        'pagesIndex': pagesIndex,
+    final List<dynamic>? imagePaths = await _invoke<List<dynamic>>(
+      'pdfToImages',
+      {
+        'inputPath': pdfPath,
+        'outputDirectory': outputDirectory,
+        'config': {
+          'imgFormat': imgFormat.toLowerCase(),
+          'quality': quality,
+          'scale': scale,
+          'pagesIndex': pagesIndex,
+        },
+        'password': password ?? "",
       },
-      'password': password ?? "", 
-    });
-    return imagePaths?.cast<String>() ?? [];
+    );
+    return imagePaths?.whereType<String>().toList() ?? [];
   }
 
   /// Generates rapid thumbnails for PDF pages. Lightweight and fast.
   /// [page] (1-indexed) extracts a single page.
-  /// [range] extracts specific pages.
+  /// [range] (1-indexed) extracts specific pages.
   /// If both are null, extracts all pages.
   static Future<List<File>> getPdfThumbnails({
     required String filePath,
@@ -304,9 +379,12 @@ class PdfUtils {
     double scale = 0.6, // Lightweight default
     int quality = 60,
   }) async {
-    final String tempDir = Directory.systemTemp.path;
-    final String thumbDir = '$tempDir/thumbs_${DateTime.now().microsecondsSinceEpoch}';
-    
+    final Directory tempDir = await getTemporaryDirectory();
+    final String thumbDir = p.join(
+      tempDir.path,
+      'pdf_utils_thumbs_${DateTime.now().microsecondsSinceEpoch}',
+    );
+
     List<int>? pageIndex;
     if (page != null) {
       pageIndex = [page - 1];
@@ -321,7 +399,7 @@ class PdfUtils {
       scale: scale,
       quality: quality,
     );
-    return images.map((p) => File(p)).toList();
+    return images.map(File.new).toList();
   }
 
   /// Converts a PDF to a single long image.
@@ -329,29 +407,45 @@ class PdfUtils {
     required String pdfPath,
     required String outputPath,
     String password = "",
+    double scale = 3.0,
+    int quality = 90,
+    String imgFormat = 'jpg',
+    List<int>? pagesIndex,
   }) async {
-    final String? resultPath = await _channel.invokeMethod('pdfToLongImage', {
-      'inputPath': pdfPath,
-      'outputPath': outputPath,
-      'config': {
-        'imgFormat': 'jpg',
-        'quality': 90,
+    final String? resultPath = await _invoke<String>(
+      'pdfToLongImage',
+      {
+        'inputPath': pdfPath,
+        'outputPath': outputPath,
+        'config': {
+          'imgFormat': imgFormat.toLowerCase(),
+          'quality': quality,
+          'scale': scale,
+          'pagesIndex': pagesIndex,
+        },
+        'password': password,
       },
-      'password': password,
-    });
+    );
     return resultPath != null ? File(resultPath) : null;
   }
 
-  // --- Legacy / Text Related Methods (Still using PDFBox-based PDFDoc for robust text extraction) ---
+  // --- Text & Document Info Methods ---
 
   /// Extracts the full text from a PDF.
-  static Future<String> getFullText(String pdfPath, {String password = ""}) async {
+  static Future<String> getFullText(
+    String pdfPath, {
+    String password = "",
+  }) async {
     final doc = await PDFDoc.fromPath(pdfPath, password: password);
     return await doc.text;
   }
 
-  /// Extracts text from a specific page of a PDF.
-  static Future<String> getPageText(String pdfPath, int pageNumber, {String password = ""}) async {
+  /// Extracts text from a specific page of a PDF (1-based [pageNumber]).
+  static Future<String> getPageText(
+    String pdfPath,
+    int pageNumber, {
+    String password = "",
+  }) async {
     final doc = await PDFDoc.fromPath(pdfPath, password: password);
     if (pageNumber > 0 && pageNumber <= doc.length) {
       return await doc.pageAt(pageNumber).text;
@@ -360,13 +454,25 @@ class PdfUtils {
   }
 
   /// Gets the number of pages in a PDF.
-  static Future<int> getPageCount(String pdfPath, {String password = ""}) async {
-    final doc = await PDFDoc.fromPath(pdfPath, password: password);
-    return doc.length;
+  static Future<int> getPageCount(
+    String pdfPath, {
+    String password = "",
+  }) async {
+    final num? count = await _invoke<num>(
+      'getPageCount',
+      {
+        'filePath': pdfPath,
+        'password': password,
+      },
+    );
+    return count?.toInt() ?? 0;
   }
 
   /// Gets the metadata info of a PDF.
-  static Future<Map<String, dynamic>> getDocInfo(String pdfPath, {String password = ""}) async {
+  static Future<Map<String, dynamic>> getDocInfo(
+    String pdfPath, {
+    String password = "",
+  }) async {
     final doc = await PDFDoc.fromPath(pdfPath, password: password);
     final info = doc.info;
     return {
@@ -393,12 +499,16 @@ class PdfUtils {
     int targetIndex = index ?? 0;
     if (beforePage != null) targetIndex = beforePage - 1;
     if (afterPage != null) targetIndex = afterPage;
+    if (targetIndex < 0) targetIndex = 0;
 
-    final String? resultPath = await _channel.invokeMethod('addPage', {
-      'filePath': filePath,
-      'insertPath': insertPath,
-      'index': targetIndex,
-    });
+    final String? resultPath = await _invoke<String>(
+      'addPage',
+      {
+        'filePath': filePath,
+        'insertPath': insertPath,
+        'index': targetIndex,
+      },
+    );
     return resultPath != null ? File(resultPath) : null;
   }
 
@@ -410,22 +520,28 @@ class PdfUtils {
     required double height,
     List<int>? pages,
   }) async {
-    final String? resultPath = await _channel.invokeMethod('resizePdf', {
-      'filePath': filePath,
-      'width': width,
-      'height': height,
-      'pages': pages,
-    });
+    final String? resultPath = await _invoke<String>(
+      'resizePdf',
+      {
+        'filePath': filePath,
+        'width': width,
+        'height': height,
+        'pages': pages,
+      },
+    );
     return resultPath != null ? File(resultPath) : null;
   }
 
-  /// Removes blank pages (no text, no images) from the PDF.
+  /// Removes blank pages (no text, no graphics/drawings/annotations) from the PDF.
   static Future<File?> removeBlankPages({
     required String filePath,
   }) async {
-    final String? resultPath = await _channel.invokeMethod('removeBlankPages', {
-      'filePath': filePath,
-    });
+    final String? resultPath = await _invoke<String>(
+      'removeBlankPages',
+      {
+        'filePath': filePath,
+      },
+    );
     return resultPath != null ? File(resultPath) : null;
   }
 
@@ -439,16 +555,19 @@ class PdfUtils {
     PdfTextPlacement placement = PdfTextPlacement.bottomCenter,
     List<int>? pages,
   }) async {
-    final String placementStr = _placementToString(placement);
+    final String placementStr = _enumToUpperSnakeCase(placement.name);
 
-    final String? resultPath = await _channel.invokeMethod('addPageNumbers', {
-      'filePath': filePath,
-      'customText': customText,
-      'imagePath': imagePath,
-      'fontSize': fontSize,
-      'placement': placementStr,
-      'pages': pages,
-    });
+    final String? resultPath = await _invoke<String>(
+      'addPageNumbers',
+      {
+        'filePath': filePath,
+        'customText': customText,
+        'imagePath': imagePath,
+        'fontSize': fontSize,
+        'placement': placementStr,
+        'pages': pages,
+      },
+    );
     return resultPath != null ? File(resultPath) : null;
   }
 
@@ -457,16 +576,18 @@ class PdfUtils {
     required String filePath,
     String? jobName,
   }) async {
-    await _channel.invokeMethod('printPdf', {
-      'filePath': filePath,
-      'jobName': jobName ?? 'PDF Print Job',
-    });
+    await _invoke<void>(
+      'printPdf',
+      {
+        'filePath': filePath,
+        'jobName': jobName ?? 'PDF Print Job',
+      },
+    );
   }
 
-  static String _placementToString(PdfTextPlacement placement) {
-    return placement.toString().split('.').last.toUpperCase().replaceAllMapped(
-      RegExp(r'([A-Z])'), 
-      (match) => '_${match.group(1)}'
-    ).replaceAll(RegExp(r'^_'), '');
+  static String _enumToUpperSnakeCase(String camelCaseName) {
+    return camelCaseName
+        .replaceAllMapped(RegExp(r'([A-Z])'), (match) => '_${match.group(1)}')
+        .toUpperCase();
   }
 }

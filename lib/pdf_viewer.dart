@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:pdfx/pdfx.dart';
-import 'pdf_utils_extended.dart'; // For printPdf and enums
+import 'pdf_utils_extended.dart';
 
 /// A basic customizable PDF reader wrapper around pdfx.
 class PdfReader extends StatefulWidget {
@@ -27,19 +27,45 @@ class PdfReader extends StatefulWidget {
 }
 
 class _PdfReaderState extends State<PdfReader> {
-  late PdfControllerPinch _internalController;
+  late PdfControllerPinch _activeController;
+  late bool _ownsController;
 
   @override
   void initState() {
     super.initState();
-    _internalController = widget.controller ??
-        PdfControllerPinch(document: PdfDocument.openFile(widget.pdfPath));
+    _initController();
+  }
+
+  void _initController() {
+    if (widget.controller != null) {
+      _activeController = widget.controller!;
+      _ownsController = false;
+    } else {
+      _activeController = PdfControllerPinch(
+        document: PdfDocument.openFile(widget.pdfPath),
+      );
+      _ownsController = true;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant PdfReader oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final controllerChanged = widget.controller != oldWidget.controller;
+    final pathChanged = widget.pdfPath != oldWidget.pdfPath;
+
+    if (controllerChanged || (widget.controller == null && pathChanged)) {
+      if (_ownsController) {
+        _activeController.dispose();
+      }
+      _initController();
+    }
   }
 
   @override
   void dispose() {
-    if (widget.controller == null) {
-      _internalController.dispose();
+    if (_ownsController) {
+      _activeController.dispose();
     }
     super.dispose();
   }
@@ -47,7 +73,7 @@ class _PdfReaderState extends State<PdfReader> {
   @override
   Widget build(BuildContext context) {
     return PdfViewPinch(
-      controller: _internalController,
+      controller: _activeController,
       scrollDirection: widget.scrollDirection,
       onPageChanged: widget.onPageChanged,
       onDocumentLoaded: widget.onDocumentLoaded,
@@ -63,7 +89,7 @@ class BipPdfViewer extends StatefulWidget {
   final Color? themeColor;
   final bool showPrint;
   final bool showThumbnails;
-  
+
   const BipPdfViewer({
     super.key,
     required this.filePath,
@@ -81,6 +107,10 @@ class _BipPdfViewerState extends State<BipPdfViewer> {
   late PdfControllerPinch _controller;
   int _actualPage = 1;
   int _allPagesCount = 1;
+  Object? _loadError;
+
+  Map<int, File>? _cachedThumbnails;
+  Directory? _thumbnailTempDir;
 
   @override
   void initState() {
@@ -91,27 +121,91 @@ class _BipPdfViewerState extends State<BipPdfViewer> {
   }
 
   @override
+  void didUpdateWidget(covariant BipPdfViewer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.filePath != oldWidget.filePath) {
+      _controller.dispose();
+      _cleanupThumbnails();
+      _actualPage = 1;
+      _allPagesCount = 1;
+      _loadError = null;
+      _controller = PdfControllerPinch(
+        document: PdfDocument.openFile(widget.filePath),
+      );
+    }
+  }
+
+  @override
   void dispose() {
     _controller.dispose();
+    _cleanupThumbnails();
     super.dispose();
   }
 
-  void _showThumbnails() {
+  void _cleanupThumbnails() {
+    final dir = _thumbnailTempDir;
+    _cachedThumbnails = null;
+    _thumbnailTempDir = null;
+    if (dir != null) {
+      dir.exists().then((exists) {
+        if (exists) {
+          return dir.delete(recursive: true);
+        }
+      }).catchError((_) {});
+    }
+  }
+
+  Future<Map<int, File>> _getOrLoadThumbnails() async {
+    if (_cachedThumbnails != null) {
+      return _cachedThumbnails!;
+    }
+    final thumbs = await PdfUtils.getPdfThumbnails(
+      filePath: widget.filePath,
+      scale: 0.3,
+    );
+    final map = <int, File>{};
+    for (int i = 0; i < thumbs.length; i++) {
+      map[i + 1] = thumbs[i];
+    }
+    if (thumbs.isNotEmpty) {
+      _thumbnailTempDir = thumbs.first.parent;
+    }
+    if (!mounted) {
+      _cleanupThumbnails();
+      return const {};
+    }
+    _cachedThumbnails = map;
+    return map;
+  }
+
+  Future<void> _handlePrint() async {
+    try {
+      await PdfUtils.printPdf(filePath: widget.filePath, jobName: widget.title);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text('Unable to print PDF: $e')),
+      );
+    }
+  }
+
+  void _showThumbnails(Color primaryColor) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (context) => _ThumbnailsSheet(
-        filePath: widget.filePath,
+      builder: (sheetContext) => _ThumbnailsSheet(
         totalCount: _allPagesCount,
         currentPage: _actualPage,
+        primaryColor: primaryColor,
+        loadThumbnails: _getOrLoadThumbnails,
         onPageSelect: (page) {
           _controller.animateToPage(
-            pageNumber: page, 
-            duration: const Duration(milliseconds: 300), 
-            curve: Curves.easeInOut
+            pageNumber: page,
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeInOut,
           );
-          Navigator.pop(context);
+          Navigator.pop(sheetContext);
         },
       ),
     );
@@ -133,43 +227,73 @@ class _BipPdfViewerState extends State<BipPdfViewer> {
           if (widget.showPrint)
             IconButton(
               icon: const Icon(Icons.print_outlined),
-              onPressed: () => PdfUtils.printPdf(filePath: widget.filePath),
+              onPressed: _handlePrint,
               tooltip: 'Print PDF',
             ),
           if (widget.showThumbnails)
             IconButton(
               icon: const Icon(Icons.grid_view_rounded),
-              onPressed: _showThumbnails,
+              onPressed: () => _showThumbnails(primaryColor),
               tooltip: 'Thumbnails',
             ),
         ],
       ),
       body: Stack(
         children: [
-          PdfViewPinch(
-            controller: _controller,
-            onDocumentLoaded: (document) {
-              setState(() {
-                _allPagesCount = document.pagesCount;
-              });
-            },
-            onPageChanged: (page) {
-              setState(() => _actualPage = page);
-            },
-          ),
-          
-          // Slider and Indicator
-          Positioned(
-            bottom: 24,
-            left: 24,
-            right: 24,
-            child: _CompactControls(
-              currentPage: _actualPage,
-              totalPages: _allPagesCount,
+          if (_loadError != null)
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24.0),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.error_outline_rounded, size: 48, color: Colors.red.shade400),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Failed to load PDF',
+                      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '$_loadError',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall?.copyWith(color: Colors.black54),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            PdfViewPinch(
               controller: _controller,
-              primaryColor: primaryColor,
+              onDocumentLoaded: (document) {
+                if (!mounted) return;
+                setState(() {
+                  _allPagesCount = document.pagesCount > 0 ? document.pagesCount : 1;
+                  _loadError = null;
+                });
+              },
+              onDocumentError: (error) {
+                if (!mounted) return;
+                setState(() => _loadError = error);
+              },
+              onPageChanged: (page) {
+                if (!mounted) return;
+                setState(() => _actualPage = page);
+              },
             ),
-          ),
+          if (_loadError == null)
+            Positioned(
+              bottom: 24,
+              left: 24,
+              right: 24,
+              child: _CompactControls(
+                currentPage: _actualPage,
+                totalPages: _allPagesCount,
+                controller: _controller,
+                primaryColor: primaryColor,
+              ),
+            ),
         ],
       ),
     );
@@ -191,17 +315,23 @@ class _CompactControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final double progress =
+        totalPages > 0 ? (currentPage / totalPages).clamp(0.0, 1.0) : 0.0;
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Page Navigation Bar
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           decoration: BoxDecoration(
-            color: Colors.black.withOpacity(0.85),
+            color: Colors.black.withValues(alpha: 0.85),
             borderRadius: BorderRadius.circular(30),
             boxShadow: [
-              BoxShadow(color: Colors.black.withOpacity(0.2), blurRadius: 10, offset: const Offset(0, -2))
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.2),
+                blurRadius: 10,
+                offset: const Offset(0, -2),
+              ),
             ],
           ),
           child: Row(
@@ -211,24 +341,26 @@ class _CompactControls extends StatelessWidget {
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(),
                 icon: const Icon(Icons.chevron_left, color: Colors.white, size: 30),
-                onPressed: currentPage > 1 
-                  ? () => controller.previousPage(duration: const Duration(milliseconds: 300), curve: Curves.ease) 
-                  : null,
+                onPressed: currentPage > 1
+                    ? () => controller.previousPage(
+                          duration: const Duration(milliseconds: 300),
+                          curve: Curves.ease,
+                        )
+                    : null,
               ),
               const SizedBox(width: 8),
-              GestureDetector(
-                onTap: () {
-                  // TODO: implement Page Jump dialog if needed
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: Colors.white12,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    '$currentPage / $totalPages',
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.white12,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  '$currentPage / $totalPages',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
                   ),
                 ),
               ),
@@ -237,29 +369,31 @@ class _CompactControls extends StatelessWidget {
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(),
                 icon: const Icon(Icons.chevron_right, color: Colors.white, size: 30),
-                onPressed: currentPage < totalPages 
-                  ? () => controller.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.ease) 
-                  : null,
+                onPressed: currentPage < totalPages
+                    ? () => controller.nextPage(
+                          duration: const Duration(milliseconds: 300),
+                          curve: Curves.ease,
+                        )
+                    : null,
               ),
             ],
           ),
         ),
         const SizedBox(height: 12),
-        // Mini Slider
         if (totalPages > 1)
           Container(
             width: 200,
             height: 4,
             decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.2),
+              color: Colors.white.withValues(alpha: 0.2),
               borderRadius: BorderRadius.circular(2),
             ),
             child: FractionallySizedBox(
               alignment: Alignment.centerLeft,
-              widthFactor: currentPage / totalPages,
+              widthFactor: progress,
               child: Container(
                 decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.8),
+                  color: primaryColor.withValues(alpha: 0.9),
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -271,15 +405,17 @@ class _CompactControls extends StatelessWidget {
 }
 
 class _ThumbnailsSheet extends StatefulWidget {
-  final String filePath;
   final int totalCount;
   final int currentPage;
-  final Function(int) onPageSelect;
+  final Color primaryColor;
+  final Future<Map<int, File>> Function() loadThumbnails;
+  final ValueChanged<int> onPageSelect;
 
   const _ThumbnailsSheet({
-    required this.filePath,
     required this.totalCount,
     required this.currentPage,
+    required this.primaryColor,
+    required this.loadThumbnails,
     required this.onPageSelect,
   });
 
@@ -294,53 +430,66 @@ class _ThumbnailsSheetState extends State<_ThumbnailsSheet> {
   @override
   void initState() {
     super.initState();
-    _loadThumbnails();
+    _load();
   }
 
-  Future<void> _loadThumbnails() async {
+  Future<void> _load() async {
     try {
-      final thumbs = await PdfUtils.getPdfThumbnails(
-        filePath: widget.filePath,
-        scale: 0.3, // Very lightweight for grid
-      );
-      if (mounted) {
-        setState(() {
-          for (int i = 0; i < thumbs.length; i++) {
-            _thumbnails[i + 1] = thumbs[i];
-          }
-          _isLoading = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) setState(() => _isLoading = false);
+      final map = await widget.loadThumbnails();
+      if (!mounted) return;
+      setState(() {
+        _thumbnails = map;
+        _isLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final accent = widget.primaryColor;
+
     return Container(
       height: MediaQuery.of(context).size.height * 0.8,
       decoration: const BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.only(topLeft: Radius.circular(24), topRight: Radius.circular(24)),
+        borderRadius: BorderRadius.only(
+          topLeft: Radius.circular(24),
+          topRight: Radius.circular(24),
+        ),
       ),
       child: Column(
         children: [
           const SizedBox(height: 12),
-          Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2))),
+          Container(
+            width: 40,
+            height: 4,
+            decoration: BoxDecoration(
+              color: Colors.grey.shade300,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.all(20.0),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('Outline & Thumbnails', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-                IconButton(icon: const Icon(Icons.close_rounded), onPressed: () => Navigator.pop(context)),
+                const Text(
+                  'Outline & Thumbnails',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () => Navigator.pop(context),
+                ),
               ],
             ),
           ),
           if (_isLoading && _thumbnails.isEmpty)
-             const Expanded(child: Center(child: CircularProgressIndicator())),
-          if (!_isLoading || _thumbnails.isNotEmpty)
+            const Expanded(child: Center(child: CircularProgressIndicator()))
+          else
             Expanded(
               child: GridView.builder(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 40),
@@ -365,8 +514,8 @@ class _ThumbnailsSheetState extends State<_ThumbnailsSheet> {
                             clipBehavior: Clip.antiAlias,
                             decoration: BoxDecoration(
                               border: Border.all(
-                                color: isCurrent ? Colors.deepPurple : Colors.grey.shade300, 
-                                width: isCurrent ? 2 : 1
+                                color: isCurrent ? accent : Colors.grey.shade300,
+                                width: isCurrent ? 2 : 1,
                               ),
                               borderRadius: BorderRadius.circular(12),
                               color: Colors.grey.shade50,
@@ -375,16 +524,30 @@ class _ThumbnailsSheetState extends State<_ThumbnailsSheet> {
                               fit: StackFit.expand,
                               children: [
                                 if (thumb != null)
-                                  Image.file(thumb, fit: BoxFit.cover)
+                                  Image.file(
+                                    thumb,
+                                    cacheWidth: 240,
+                                    fit: BoxFit.cover,
+                                  )
                                 else
-                                  Center(child: Icon(Icons.description_rounded, color: Colors.grey.shade300, size: 40)),
+                                  Center(
+                                    child: Icon(
+                                      Icons.description_rounded,
+                                      color: Colors.grey.shade300,
+                                      size: 40,
+                                    ),
+                                  ),
                                 if (isCurrent)
-                                  Container(color: Colors.deepPurple.withOpacity(0.1)),
+                                  Container(color: accent.withValues(alpha: 0.1)),
                                 if (isCurrent)
                                   Positioned(
                                     top: 4,
                                     right: 4,
-                                    child: Icon(Icons.check_circle_rounded, color: Colors.deepPurple, size: 18),
+                                    child: Icon(
+                                      Icons.check_circle_rounded,
+                                      color: accent,
+                                      size: 18,
+                                    ),
                                   ),
                               ],
                             ),
@@ -392,12 +555,12 @@ class _ThumbnailsSheetState extends State<_ThumbnailsSheet> {
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          'Page $page', 
+                          'Page $page',
                           style: TextStyle(
                             fontSize: 12,
-                            fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal, 
-                            color: isCurrent ? Colors.deepPurple : Colors.black87
-                          )
+                            fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
+                            color: isCurrent ? accent : Colors.black87,
+                          ),
                         ),
                       ],
                     ),

@@ -18,19 +18,26 @@ class PDFDoc {
 
   Future<void> _init() async {
     try {
-      final Map<dynamic, dynamic>? data = await _channel.invokeMethod('initDoc', {
+      final Map<dynamic, dynamic>? data =
+          await _channel.invokeMethod<Map<dynamic, dynamic>>('initDoc', {
         'path': path,
         'password': password,
       });
       if (data != null) {
-        _length = data['length'] as int?;
+        _length = (data['length'] as num?)?.toInt();
         final infoMap = data['info'] as Map<dynamic, dynamic>?;
         if (infoMap != null) {
           _info = PDFDocInfo._fromMap(infoMap);
         }
       }
+    } on MissingPluginException {
+      throw UnsupportedError('PDFDoc is not supported on this platform.');
     } on PlatformException catch (e) {
-      throw Exception("Failed to initialize PDF document: ${e.message}");
+      throw PlatformException(
+        code: e.code,
+        message: 'Failed to initialize PDF document: ${e.message}',
+        details: e.details,
+      );
     }
   }
 
@@ -39,18 +46,23 @@ class PDFDoc {
 
   Future<String> get text async {
     if (length == 0) return "";
-    final List<int> pages = List.generate(length, (index) => index + 1);
-    final List<dynamic>? texts = await _channel.invokeMethod('getDocText', {
-      'path': path,
-      'missingPagesNumbers': pages,
-      'password': password,
-    });
-    return texts?.join("\n") ?? "";
+    try {
+      final List<int> pages = List.generate(length, (index) => index + 1);
+      final List<dynamic>? texts =
+          await _channel.invokeMethod<List<dynamic>>('getDocText', {
+        'path': path,
+        'missingPagesNumbers': pages,
+        'password': password,
+      });
+      return texts?.whereType<String>().join("\n") ?? "";
+    } on MissingPluginException {
+      throw UnsupportedError('Text extraction is not supported on this platform.');
+    }
   }
 
   PDFPage pageAt(int index) {
     if (index < 1 || index > length) {
-      throw RangeError.index(index, this, "index", "Page index out of range", length);
+      throw RangeError.range(index, 1, length, "index", "Page index out of range");
     }
     return PDFPage._(this, index);
   }
@@ -63,12 +75,17 @@ class PDFPage {
   PDFPage._(this.doc, this.number);
 
   Future<String> get text async {
-    final String? text = await PDFDoc._channel.invokeMethod('getDocPageText', {
-      'path': doc.path,
-      'number': number,
-      'password': doc.password,
-    });
-    return text ?? "";
+    try {
+      final String? text =
+          await PDFDoc._channel.invokeMethod<String>('getDocPageText', {
+        'path': doc.path,
+        'number': number,
+        'password': doc.password,
+      });
+      return text ?? "";
+    } on MissingPluginException {
+      throw UnsupportedError('Page text extraction is not supported on this platform.');
+    }
   }
 }
 
@@ -82,7 +99,7 @@ class PDFDocInfo {
   final String? title;
   final String? subject;
 
-  PDFDocInfo._({
+  const PDFDocInfo._({
     this.author,
     this.creationDate,
     this.modificationDate,
@@ -93,33 +110,57 @@ class PDFDocInfo {
     this.subject,
   });
 
-  factory PDFDocInfo._empty() => PDFDocInfo._();
+  factory PDFDocInfo._empty() => const PDFDocInfo._();
 
   factory PDFDocInfo._fromMap(Map<dynamic, dynamic> map) {
+    String? nonEmptyString(dynamic value) {
+      if (value is String && value.isNotEmpty) return value;
+      return null;
+    }
+
     return PDFDocInfo._(
-      author: map['author'] as String?,
+      author: nonEmptyString(map['author']),
       creationDate: _parseDate(map['creationDate']),
       modificationDate: _parseDate(map['modificationDate']),
-      creator: map['creator'] as String?,
-      producer: map['producer'] as String?,
-      keywords: (map['keywords'] as List<dynamic>?)?.cast<String>() ?? [],
-      title: map['title'] as String?,
-      subject: map['subject'] as String?,
+      creator: nonEmptyString(map['creator']),
+      producer: nonEmptyString(map['producer']),
+      keywords: _parseKeywords(map['keywords']),
+      title: nonEmptyString(map['title']),
+      subject: nonEmptyString(map['subject']),
     );
+  }
+
+  static List<String> _parseKeywords(dynamic raw) {
+    if (raw == null) return const [];
+    if (raw is List) {
+      return raw
+          .map((e) => e?.toString().trim() ?? '')
+          .where((e) => e.isNotEmpty)
+          .toList();
+    }
+    if (raw is String) {
+      if (raw.trim().isEmpty) return const [];
+      return raw
+          .split(',')
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+    }
+    return const [];
   }
 
   static DateTime? _parseDate(dynamic date) {
     if (date == null || date == "") return null;
     try {
+      if (date is num) {
+        return DateTime.fromMillisecondsSinceEpoch(date.toInt());
+      }
       if (date is String) {
-        // iOS returns yyyy-MM-dd hh:mm:ss
-        // Android returns timestamp as string
         if (date.contains("-")) {
           return DateTime.tryParse(date);
-        } else {
-          final ms = int.tryParse(date);
-          if (ms != null) return DateTime.fromMillisecondsSinceEpoch(ms);
         }
+        final ms = int.tryParse(date);
+        if (ms != null) return DateTime.fromMillisecondsSinceEpoch(ms);
       }
     } catch (_) {}
     return null;

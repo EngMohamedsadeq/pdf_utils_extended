@@ -1,9 +1,10 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:intl/intl.dart';
-import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
 
 import 'model/customer.dart';
 import 'model/invoice.dart';
@@ -12,33 +13,49 @@ import 'model/supplier.dart';
 /// A generator class that creates professional PDF invoices from an [Invoice] model.
 class PdfInvoiceGenerator {
   /// Generates a PDF invoice file from the provided [invoice] data.
-  /// 
-  /// The generated PDF is saved in the temporary directory with a filename
+  ///
+  /// The generated PDF is saved in the temporary directory with a sanitized filename
   /// based on the invoice number.
-  /// 
+  ///
   /// Returns a [File] object pointing to the generated PDF.
   static Future<File> generate(Invoice invoice) async {
+    Uint8List? customQrBytes;
+    if (invoice.customQrPath != null && invoice.customQrPath!.isNotEmpty) {
+      final qrFile = File(invoice.customQrPath!);
+      if (await qrFile.exists()) {
+        customQrBytes = await qrFile.readAsBytes();
+      }
+    }
+
     final pdf = pw.Document();
 
-    pdf.addPage(pw.MultiPage(
-      build: (context) => [
-        _buildHeader(invoice),
-        pw.SizedBox(height: 3 * PdfPageFormat.cm),
-        _buildTitle(invoice),
-        _buildInvoice(invoice),
-        pw.Divider(),
-        _buildTotal(invoice),
-      ],
-      footer: (context) => _buildFooter(invoice),
-    ));
+    pdf.addPage(
+      pw.MultiPage(
+        build: (context) => [
+          _buildHeader(invoice, customQrBytes),
+          pw.SizedBox(height: 3 * PdfPageFormat.cm),
+          _buildTitle(invoice),
+          _buildInvoice(invoice),
+          pw.Divider(),
+          _buildTotal(invoice),
+        ],
+        footer: (context) => _buildFooter(invoice),
+      ),
+    );
 
     final outputDir = await getTemporaryDirectory();
-    final file = File(p.join(outputDir.path, 'invoice_${invoice.info.number}.pdf'));
+    final safeNumber = invoice.info.number
+        .replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_')
+        .replaceAll(RegExp(r'_+'), '_');
+    final fileName =
+        'invoice_${safeNumber.isNotEmpty ? safeNumber : DateTime.now().millisecondsSinceEpoch}.pdf';
+    final file = File(p.join(outputDir.path, fileName));
     await file.writeAsBytes(await pdf.save());
     return file;
   }
 
-  static pw.Widget _buildHeader(Invoice invoice) => pw.Column(
+  static pw.Widget _buildHeader(Invoice invoice, Uint8List? customQrBytes) =>
+      pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
           pw.SizedBox(height: 1 * PdfPageFormat.cm),
@@ -49,9 +66,9 @@ class PdfInvoiceGenerator {
               pw.Container(
                 height: 50,
                 width: 50,
-                child: invoice.customQrPath != null
+                child: customQrBytes != null
                     ? pw.Image(
-                        pw.MemoryImage(File(invoice.customQrPath!).readAsBytesSync()),
+                        pw.MemoryImage(customQrBytes),
                         fit: pw.BoxFit.contain,
                       )
                     : pw.BarcodeWidget(
@@ -89,7 +106,7 @@ class PdfInvoiceGenerator {
       'Invoice Number:',
       'Invoice Date:',
       'Payment Terms:',
-      'Due Date:'
+      'Due Date:',
     ];
     final data = <String>[
       info.number,
@@ -101,10 +118,7 @@ class PdfInvoiceGenerator {
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: List.generate(titles.length, (index) {
-        final title = titles[index];
-        final value = data[index];
-
-        return _buildText(title: title, value: value, width: 200);
+        return _buildText(title: titles[index], value: data[index], width: 200);
       }),
     );
   }
@@ -140,7 +154,7 @@ class PdfInvoiceGenerator {
       'Quantity',
       'Unit Price',
       'VAT',
-      'Total'
+      'Total',
     ];
     final data = invoice.items.map((item) {
       final total = item.unitPrice * item.quantity * (1 + item.vat);
@@ -149,14 +163,13 @@ class PdfInvoiceGenerator {
         item.description,
         _formatDate(item.date),
         '${item.quantity}',
-        '${invoice.currencySymbol} ${item.unitPrice}',
-        '${item.vat} %',
-        '${invoice.currencySymbol} ${total.toStringAsFixed(2)}',
+        _formatPrice(item.unitPrice, invoice.currencySymbol),
+        '${_formatPercent(item.vat)} %',
+        _formatPrice(total, invoice.currencySymbol),
       ];
     }).toList();
 
-    // ignore: deprecated_member_use
-    return pw.Table.fromTextArray(
+    return pw.TableHelper.fromTextArray(
       headers: headers,
       data: data,
       border: null,
@@ -175,12 +188,20 @@ class PdfInvoiceGenerator {
   }
 
   static pw.Widget _buildTotal(Invoice invoice) {
-    final netTotal = invoice.items
-        .map((item) => item.unitPrice * item.quantity)
-        .reduce((item1, item2) => item1 + item2);
-    final vatPercent = invoice.items.first.vat;
-    final vat = netTotal * vatPercent;
-    final total = netTotal + vat;
+    final double netTotal = invoice.items.fold(
+      0.0,
+      (sum, item) => sum + (item.unitPrice * item.quantity),
+    );
+    final double vat = invoice.items.fold(
+      0.0,
+      (sum, item) => sum + (item.unitPrice * item.quantity * item.vat),
+    );
+    final double total = netTotal + vat;
+
+    final Set<double> distinctRates = invoice.items.map((e) => e.vat).toSet();
+    final String vatTitle = distinctRates.length == 1
+        ? 'Vat ${_formatPercent(distinctRates.first)} %'
+        : 'Vat';
 
     return pw.Container(
       alignment: pw.Alignment.centerRight,
@@ -198,7 +219,7 @@ class PdfInvoiceGenerator {
                   unite: true,
                 ),
                 _buildText(
-                  title: 'Vat ${vatPercent * 100} %',
+                  title: vatTitle,
                   value: _formatPrice(vat, invoice.currencySymbol),
                   unite: true,
                 ),
@@ -232,17 +253,12 @@ class PdfInvoiceGenerator {
           pw.Row(
             mainAxisAlignment: pw.MainAxisAlignment.center,
             children: [
-              _buildSimpleText(title: 'Paypal', value: invoice.supplier.paymentInfo),
+              _buildSimpleText(title: 'Payment', value: invoice.supplier.paymentInfo),
               if (invoice.supplier.website != null) ...[
                 pw.SizedBox(width: 4 * PdfPageFormat.mm),
                 _buildSimpleText(title: 'Web', value: invoice.supplier.website!),
               ],
             ],
-          ),
-          pw.SizedBox(height: 1 * PdfPageFormat.mm),
-          pw.Text(
-            'Generated by BIP Scanner',
-            style: pw.TextStyle(fontSize: 10, color: PdfColors.grey600),
           ),
         ],
       );
@@ -284,6 +300,13 @@ class PdfInvoiceGenerator {
     );
   }
 
-  static String _formatPrice(double price, String symbol) => '$symbol ${price.toStringAsFixed(2)}';
+  static String _formatPrice(double price, String symbol) =>
+      '$symbol ${price.toStringAsFixed(2)}';
+
+  static String _formatPercent(double rate) {
+    final pct = rate * 100;
+    return pct % 1 == 0 ? pct.toStringAsFixed(0) : pct.toStringAsFixed(2);
+  }
+
   static String _formatDate(DateTime date) => DateFormat.yMd().format(date);
 }
